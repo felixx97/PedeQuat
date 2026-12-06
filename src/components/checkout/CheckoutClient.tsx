@@ -323,6 +323,18 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
         </div>
       </div>
 
+      {/* Aviso de pedidos 24h e horário comercial da loja */}
+      {currentStore && (
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-bold text-[#1B6B44]">
+          <Clock className="h-4 w-4 shrink-0" />
+          <span>
+            {currentStore.deliveryScheduleNote ||
+              "Faça seu pedido 24h • Entregas realizadas em horário comercial"}{" "}
+            ({currentStore.openingHours})
+          </span>
+        </div>
+      )}
+
       {/* Lista de Itens na Sacola (RF04) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
         <div className="mb-3 flex items-center justify-between">

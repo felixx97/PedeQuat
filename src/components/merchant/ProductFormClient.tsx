@@ -34,7 +34,6 @@ import {
   Sparkles,
   Store as StoreIcon,
   Upload,
-  X,
 } from "lucide-react";
 import type {
   CatalogProduct,
@@ -422,24 +421,14 @@ export function ProductFormClient({
   return (
     <form onSubmit={handleSubmit} className="mx-auto max-w-2xl space-y-5">
       {/* Cabeçalho */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/lojista/produtos"
-            aria-label="Cancelar"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600"
-          >
-            <X className="h-5 w-5" />
-          </Link>
-          <div>
-            <h1 className="font-display text-xl font-extrabold text-[#1E293B]">
-              {isEditing ? "Editar Produto" : "Cadastrar Novo Produto"}
-            </h1>
-            <p className="text-xs text-slate-500">
-              Pelo celular ou computador, com leitor de código de barras (RF09)
-            </p>
-          </div>
-        </div>
+      <div>
+        <h1 className="font-display text-xl font-extrabold text-[#1E293B]">
+          {isEditing ? "Editar Produto" : "Cadastrar Novo Produto"}
+        </h1>
+        <p className="text-xs text-slate-500">
+          Pelo celular ou computador, com leitor de código de barras ou catálogo
+          comunitário
+        </p>
       </div>
 
       {/* Aviso de código localizado */}

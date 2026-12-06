@@ -24,6 +24,7 @@ export function StoreDetailClient({
 }) {
   const [selectedCategory, setSelectedCategory] = useState("todas");
   const [query, setQuery] = useState("");
+  const brandColor = store.brandColor || "#1B6B44";
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -51,7 +52,7 @@ export function StoreDetailClient({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={`Buscar em ${store.name}...`}
-            className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm text-[#1E293B] outline-none focus:border-[#1B6B44]"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm text-[#1E293B] outline-none focus:border-slate-400"
           />
         </div>
 
@@ -59,10 +60,15 @@ export function StoreDetailClient({
           <button
             type="button"
             onClick={() => setSelectedCategory("todas")}
+            style={
+              selectedCategory === "todas"
+                ? { backgroundColor: brandColor, color: "#FFFFFF" }
+                : undefined
+            }
             className={`min-h-9 shrink-0 rounded-full px-4 font-display text-xs font-bold transition ${
               selectedCategory === "todas"
-                ? "bg-[#1B6B44] text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                ? "shadow-xs"
+                : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300"
             }`}
           >
             Todos ({products.length})
@@ -72,10 +78,15 @@ export function StoreDetailClient({
               key={cat.id}
               type="button"
               onClick={() => setSelectedCategory(cat.id)}
+              style={
+                selectedCategory === cat.id
+                  ? { backgroundColor: brandColor, color: "#FFFFFF" }
+                  : undefined
+              }
               className={`min-h-9 shrink-0 rounded-full px-4 font-display text-xs font-bold transition ${
                 selectedCategory === cat.id
-                  ? "bg-[#1B6B44] text-white"
-                  : "border border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                  ? "shadow-xs"
+                  : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300"
               }`}
             >
               {cat.name}
@@ -95,6 +106,7 @@ export function StoreDetailClient({
             <ProductCard
               key={product.id}
               product={product}
+              brandColor={brandColor}
               store={{ id: store.id, name: store.name, slug: store.slug }}
             />
           ))}

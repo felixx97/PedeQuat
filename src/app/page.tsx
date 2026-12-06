@@ -9,39 +9,35 @@
 
 import Link from "next/link";
 import {
-  ArrowRight,
   ChevronRight,
-  Clock,
-  Flame,
   Search,
   SlidersHorizontal,
-  Star,
   Store as StoreIcon,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { HomeBannerCarousel } from "@/components/storefront/HomeBannerCarousel";
 import { HomeCategories } from "@/components/storefront/HomeCategories";
 import { ProductCard } from "@/components/storefront/ProductCard";
-import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { formatBRL, getCategoryMeta } from "@/lib/format";
 import { productsRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const stores = await storesRepo.listApproved();
-  const featuredStores = stores.filter((s) => s.featuredPromoTitle);
-  const allPublicProducts = await productsRepo.listPublic();
+  const primaryStore =
+    stores.find((s) => s.slug === "mercadinho-do-abraao") ?? stores[0];
+  const allPublicProducts = primaryStore
+    ? await productsRepo.listPublic({ storeId: primaryStore.id })
+    : await productsRepo.listPublic();
 
-  // Separa destaques da semana e seção de frios/laticínios (espelhando a Figura 3)
+  // Separa destaques da semana e seção de frios/laticínios
   const weeklyHighlights = allPublicProducts
-    .filter((p) => p.isFeatured && p.categoryName !== "Frios, Queijos & Laticínios")
+    .filter((p) => p.categoryName !== "Frios, Queijos & Laticínios")
     .slice(0, 4);
 
   const dairyAndDeli = allPublicProducts
     .filter((p) => p.categoryName === "Frios, Queijos & Laticínios")
     .slice(0, 4);
-
-  const otherStores = stores.slice(1, 5);
 
   // Dados estruturados JSON-LD para SEO (Google entende que é um marketplace local de Quatipuru)
   const jsonLd = {
@@ -108,61 +104,8 @@ export default async function HomePage() {
             </Link>
           </div>
 
-          {/* Carrossel horizontal no mobile / grid de 3 colunas no desktop */}
-          <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-1 md:grid md:grid-cols-3 md:overflow-visible md:px-0">
-            {(featuredStores.length > 0 ? featuredStores : stores.slice(0, 3)).map(
-              (store, idx) => {
-                const gradient =
-                  idx % 2 === 0
-                    ? "from-[#1B6B44] to-[#145335]"
-                    : "from-[#D97706] to-[#B45309]";
-
-                return (
-                  <Link
-                    key={store.id}
-                    href={`/loja/${store.slug}`}
-                    className={`relative flex min-h-[144px] w-[84%] shrink-0 flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-r ${gradient} p-4 text-white shadow-sm transition hover:scale-[1.01] md:w-auto`}
-                  >
-                    {/* Brilho decorativo sutil igual ao Figma */}
-                    <span className="pointer-events-none absolute -bottom-6 -right-6 h-28 w-28 rounded-full bg-white/10 blur-xl" />
-
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-display text-[10px] font-extrabold uppercase tracking-wider">
-                        <Flame className="h-3 w-3 text-[#F59E0B]" />
-                        Ofertas do Bairro
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-[11px] font-semibold">
-                        <Clock className="h-3 w-3" />
-                        {store.estimatedTimeMin}–{store.estimatedTimeMax} min
-                      </span>
-                    </div>
-
-                    <div className="my-2">
-                      <h2 className="font-display text-lg font-extrabold leading-tight">
-                        {store.name}
-                      </h2>
-                      <p className="mt-0.5 line-clamp-1 text-xs text-white/90">
-                        {store.featuredPromoTitle || store.shortTagline}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span className="rounded-full bg-[#F59E0B] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-slate-900">
-                        {store.featuredPromoBadge ||
-                          (store.deliveryFeeCents === 0
-                            ? "Frete Grátis"
-                            : `Entrega ${formatBRL(store.deliveryFeeCents)}`)}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-display text-xs font-bold">
-                        Pedir
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-                  </Link>
-                );
-              }
-            )}
-          </div>
+          {/* Carrossel interativo: Loja em Destaque + Banner "Cadastre sua loja" */}
+          <HomeBannerCarousel featuredStore={primaryStore} />
         </section>
 
         {/* Categorias no Bairro (RF02) */}
@@ -237,79 +180,6 @@ export default async function HomePage() {
             </div>
           </section>
         )}
-
-        {/* Outras Lojas na Vizinhança */}
-        <section className="px-4 md:px-0">
-          <div className="mb-3 flex items-end justify-between">
-            <div>
-              <h2 className="font-display text-base font-extrabold text-[#1E293B] md:text-lg">
-                Outras Lojas na Vizinhança
-              </h2>
-              <p className="text-xs text-slate-500">
-                Lojas com entrega rápida até sua casa
-              </p>
-            </div>
-            <Link
-              href="/lojas"
-              className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
-            >
-              Ver todas
-            </Link>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {otherStores.map((store) => {
-              const catMeta = getCategoryMeta(store.category);
-              return (
-                <Link
-                  key={store.id}
-                  href={`/loja/${store.slug}`}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition hover:border-emerald-200"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${catMeta.accentBg} ${catMeta.accentText}`}
-                    >
-                      <CategoryIcon iconKey={catMeta.iconKey} className="h-6 w-6" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="truncate font-display text-sm font-extrabold text-[#1E293B]">
-                          {store.name}
-                        </h3>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            store.isOpen
-                              ? "bg-emerald-50 text-[#1B6B44]"
-                              : "bg-rose-50 text-rose-700"
-                          }`}
-                        >
-                          {store.isOpen ? "Aberto" : "Fechado"}
-                        </span>
-                      </div>
-                      <p className="truncate text-xs text-slate-500">
-                        {store.shortTagline}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
-                        <span className="inline-flex items-center gap-0.5 text-amber-600">
-                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                          {store.rating.toFixed(1)}
-                        </span>
-                        <span>•</span>
-                        <span>{store.distanceLabel}</span>
-                        <span>•</span>
-                        <span>
-                          {store.estimatedTimeMin}–{store.estimatedTimeMax} min
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
-                </Link>
-              );
-            })}
-          </div>
-        </section>
       </div>
     </AppShell>
   );

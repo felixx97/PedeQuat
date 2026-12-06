@@ -91,9 +91,21 @@ export function MerchantDashboardClient({
       {/* Cartão superior da loja + Toggle Loja Aberta (Figura 7) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 font-display text-lg font-extrabold text-[#1B6B44]">
-            {store.name.slice(0, 2).toUpperCase()}
-          </div>
+          {store.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={store.logoUrl}
+              alt={store.name}
+              className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 object-cover"
+            />
+          ) : (
+            <div
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl font-display text-lg font-extrabold text-white"
+              style={{ backgroundColor: store.brandColor || "#1B6B44" }}
+            >
+              {store.name.slice(0, 2).toUpperCase()}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <h1 className="flex items-center gap-1.5 font-display text-lg font-extrabold text-[#1E293B]">
               <span className="truncate">{store.name}</span>
@@ -281,12 +293,12 @@ export function MerchantDashboardClient({
           />
         </ShortcutGroup>
 
-        <ShortcutGroup title="Logística & Raio de Entrega">
+        <ShortcutGroup title="Identidade, Logística & Entrega">
           <ShortcutRow
             href="/lojista/configuracoes"
-            icon={<StoreIcon className="h-5 w-5 text-slate-700" />}
-            title="Editar Dados & Horários"
-            subtitle="Endereço, taxa de entrega, WhatsApp e chave Pix"
+            icon={<StoreIcon className="h-5 w-5 text-[#1B6B44]" />}
+            title="Perfil da Loja: Logo, Banner & Cores"
+            subtitle="Logo, capa, cor da empresa, entrega 24h/horário comercial e Pix"
           />
           <ShortcutRow
             href="/lojista/entregadores"

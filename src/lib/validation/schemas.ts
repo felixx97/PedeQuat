@@ -114,6 +114,15 @@ export const storeSettingsSchema = z.object({
   acceptsDelivery: z.boolean(),
   acceptsPickup: z.boolean(),
   isOpen: z.boolean(),
+  logoUrl: z.string().trim().max(500).optional().or(z.literal("")),
+  bannerUrl: z.string().trim().max(500).optional().or(z.literal("")),
+  brandColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9A-Fa-f]{6}$/, "Informe uma cor hexadecimal válida (ex.: #1B6B44).")
+    .optional()
+    .or(z.literal("")),
+  deliveryScheduleNote: z.string().trim().max(240).optional().or(z.literal("")),
 });
 
 export const courierSchema = z.object({

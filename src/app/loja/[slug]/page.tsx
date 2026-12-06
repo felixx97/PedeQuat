@@ -64,6 +64,10 @@ export default async function StorePage({
     productsRepo.listPublic({ storeId: store.id }),
   ]);
   const catMeta = getCategoryMeta(store.category);
+  const brandColor = store.brandColor || "#1B6B44";
+  const scheduleNote =
+    store.deliveryScheduleNote ||
+    "Faça seu pedido 24h • Entregas realizadas em horário comercial";
 
   // JSON-LD LocalBusiness para destacar a loja nas buscas locais do Google
   const jsonLd = {
@@ -82,7 +86,7 @@ export default async function StorePage({
   };
 
   return (
-    <AppShell>
+    <AppShell brandColor={brandColor}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
@@ -91,29 +95,40 @@ export default async function StorePage({
       <div className="space-y-5 px-4 pt-4 md:px-0 md:pt-6">
         <div className="flex items-center justify-between">
           <Link
-            href="/lojas"
-            className="inline-flex items-center gap-1.5 font-display text-xs font-bold text-slate-600 hover:text-[#1B6B44]"
+            href="/"
+            className="inline-flex items-center gap-1.5 font-display text-xs font-bold text-slate-600 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4" />
-            Todas as lojas
+            Voltar ao início
           </Link>
 
           <a
             href={`https://wa.me/${normalizePhoneDigits(store.whatsapp)}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-display text-xs font-bold text-[#1B6B44] hover:bg-emerald-100"
+            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-display text-xs font-bold text-white shadow-xs transition hover:opacity-90"
+            style={{ backgroundColor: brandColor }}
           >
             <MessageCircle className="h-3.5 w-3.5" />
             WhatsApp da loja
           </a>
         </div>
 
-        {/* Cartão de Cabeçalho da Loja */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-          <div className="bg-gradient-to-r from-[#1B6B44] to-[#145335] px-5 py-4 text-white">
+        {/* Cartão de Perfil da Loja com Banner, Logo e Cor Dinâmica */}
+        <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
+          <div
+            className="relative px-5 py-6 text-white"
+            style={{
+              backgroundColor: brandColor,
+              backgroundImage: store.bannerUrl
+                ? `linear-gradient(120deg, ${brandColor}e6 0%, ${brandColor}a6 55%, rgba(15,23,42,0.75) 100%), url(${store.bannerUrl})`
+                : `linear-gradient(135deg, ${brandColor} 0%, #0F172A 130%)`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 font-display text-xs font-bold">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 font-display text-xs font-bold backdrop-blur-xs">
                 <CategoryIcon iconKey={catMeta.iconKey} className="h-3.5 w-3.5" />
                 {catMeta.label}
               </span>
@@ -128,13 +143,43 @@ export default async function StorePage({
               </span>
             </div>
 
-            <h1 className="mt-3 flex items-center gap-2 font-display text-2xl font-extrabold">
-              {store.name}
-              <BadgeCheck className="h-5 w-5 text-emerald-300" />
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-emerald-50">
-              {store.description}
-            </p>
+            <div className="mt-4 flex items-center gap-4">
+              {store.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={store.logoUrl}
+                  alt={store.name}
+                  className="h-16 w-16 shrink-0 rounded-2xl border-2 border-white bg-white object-cover shadow-md md:h-20 md:w-20"
+                />
+              ) : (
+                <span
+                  className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-white bg-white font-display text-xl font-extrabold shadow-md md:h-20 md:w-20"
+                  style={{ color: brandColor }}
+                >
+                  {store.name.slice(0, 2).toUpperCase()}
+                </span>
+              )}
+              <div className="min-w-0">
+                <h1 className="flex items-center gap-2 font-display text-2xl font-extrabold drop-shadow-xs">
+                  <span className="truncate">{store.name}</span>
+                  <BadgeCheck className="h-5 w-5 shrink-0 text-white/90" />
+                </h1>
+                <p className="mt-1 max-w-2xl text-sm text-white/90">
+                  {store.description}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Aviso claro de Pedidos 24h / Entregas em Horário Comercial */}
+          <div
+            className="flex items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-xs font-bold"
+            style={{ backgroundColor: `${brandColor}12`, color: brandColor }}
+          >
+            <Clock className="h-4 w-4 shrink-0" />
+            <span>
+              {scheduleNote} ({store.openingHours})
+            </span>
           </div>
 
           <div className="grid grid-cols-2 gap-3 p-4 text-xs text-slate-600 sm:grid-cols-4">
@@ -148,7 +193,7 @@ export default async function StorePage({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 shrink-0 text-[#1B6B44]" />
+              <Clock className="h-4 w-4 shrink-0" style={{ color: brandColor }} />
               <div>
                 <p className="font-display font-extrabold text-[#1E293B]">
                   {store.estimatedTimeMin}–{store.estimatedTimeMax} min
@@ -157,7 +202,7 @@ export default async function StorePage({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Truck className="h-4 w-4 shrink-0 text-[#1B6B44]" />
+              <Truck className="h-4 w-4 shrink-0" style={{ color: brandColor }} />
               <div>
                 <p className="font-display font-extrabold text-[#1E293B]">
                   {store.deliveryFeeCents === 0
@@ -170,7 +215,7 @@ export default async function StorePage({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <MapPin className="h-4 w-4 shrink-0 text-[#1B6B44]" />
+              <MapPin className="h-4 w-4 shrink-0" style={{ color: brandColor }} />
               <div className="min-w-0">
                 <p className="truncate font-display font-extrabold text-[#1E293B]">
                   {store.neighborhood}
@@ -183,7 +228,7 @@ export default async function StorePage({
           </div>
         </section>
 
-        {/* Catálogo interativo da loja */}
+        {/* Catálogo interativo da loja com cor dinâmica da marca */}
         <StoreDetailClient
           store={store}
           categories={categories}

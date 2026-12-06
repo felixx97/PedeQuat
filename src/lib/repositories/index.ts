@@ -104,6 +104,10 @@ function mapStore(r: RowDataPacket): Store {
     featuredPromoTitle: r.featured_promo_title ?? undefined,
     featuredPromoBadge: r.featured_promo_badge ?? undefined,
     bannerTone: (r.banner_tone as Store["bannerTone"]) ?? "forest",
+    logoUrl: r.logo_url ?? undefined,
+    bannerUrl: r.banner_url ?? undefined,
+    brandColor: r.brand_color ?? undefined,
+    deliveryScheduleNote: r.delivery_schedule_note ?? undefined,
     createdAt: String(r.created_at),
     approvedAt: r.approved_at ?? undefined,
   };
@@ -795,7 +799,8 @@ export const storesRepo = {
           name = ?, description = ?, short_tagline = ?, address = ?,
           neighborhood = ?, whatsapp = ?, pix_key = ?, is_open = ?,
           opening_hours = ?, delivery_fee_cents = ?, estimated_time_min = ?,
-          estimated_time_max = ?, accepts_delivery = ?, accepts_pickup = ?
+          estimated_time_max = ?, accepts_delivery = ?, accepts_pickup = ?,
+          logo_url = ?, banner_url = ?, brand_color = ?, delivery_schedule_note = ?
          WHERE id = ?`,
         [
           merged.name,
@@ -812,6 +817,10 @@ export const storesRepo = {
           merged.estimatedTimeMax,
           merged.acceptsDelivery ? 1 : 0,
           merged.acceptsPickup ? 1 : 0,
+          merged.logoUrl || null,
+          merged.bannerUrl || null,
+          merged.brandColor || null,
+          merged.deliveryScheduleNote || null,
           storeId,
         ]
       );

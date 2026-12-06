@@ -27,13 +27,16 @@ interface ProductCardProps {
   product: Product;
   store: { id: string; name: string; slug: string };
   showStoreLink?: boolean;
+  brandColor?: string;
 }
 
 export function ProductCard({
   product,
   store,
   showStoreLink = false,
+  brandColor,
 }: ProductCardProps) {
+  const accent = brandColor || "#1B6B44";
   const { getQuantity, addItem, decrementItem } = useCart();
   const [openDetail, setOpenDetail] = useState(false);
 
@@ -138,17 +141,19 @@ export function ProductCard({
               disabled={outOfStock}
               onClick={handleAdd}
               aria-label={`Adicionar ${product.name} à sacola`}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1B6B44] text-white shadow-sm transition hover:bg-[#145335] active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+              style={!outOfStock ? { backgroundColor: accent } : undefined}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
             >
               <Plus className="h-5 w-5 stroke-[2.5]" />
             </button>
           ) : (
-            <div className="flex h-10 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/80 px-1">
+            <div className="flex h-10 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1">
               <button
                 type="button"
                 onClick={() => decrementItem(product.id)}
                 aria-label={`Remover uma unidade de ${product.name}`}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-[#1B6B44] hover:bg-emerald-100"
+                style={{ color: accent }}
+                className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-slate-200/60"
               >
                 <Minus className="h-4 w-4 stroke-[2.5]" />
               </button>
@@ -159,7 +164,8 @@ export function ProductCard({
                 type="button"
                 onClick={handleAdd}
                 aria-label={`Adicionar mais uma unidade de ${product.name}`}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1B6B44] text-white hover:bg-[#145335]"
+                style={{ backgroundColor: accent }}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-white hover:opacity-90"
               >
                 <Plus className="h-4 w-4 stroke-[2.5]" />
               </button>
@@ -248,7 +254,8 @@ export function ProductCard({
                     handleAdd();
                     setOpenDetail(false);
                   }}
-                  className="min-h-12 flex-1 rounded-xl bg-[#1B6B44] px-5 font-display text-sm font-bold text-white shadow-sm hover:bg-[#145335] disabled:bg-slate-200 disabled:text-slate-500"
+                  style={!outOfStock ? { backgroundColor: accent } : undefined}
+                  className="min-h-12 flex-1 rounded-xl px-5 font-display text-sm font-bold text-white shadow-sm hover:opacity-90 disabled:bg-slate-200 disabled:text-slate-500"
                 >
                   {outOfStock
                     ? "Sem estoque"

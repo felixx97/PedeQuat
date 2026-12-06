@@ -109,6 +109,10 @@ const CREATE_TABLE_STATEMENTS: string[] = [
     featured_promo_title VARCHAR(255) NULL,
     featured_promo_badge VARCHAR(120) NULL,
     banner_tone VARCHAR(24) NOT NULL DEFAULT 'forest',
+    logo_url VARCHAR(500) NULL,
+    banner_url VARCHAR(500) NULL,
+    brand_color VARCHAR(16) NULL,
+    delivery_schedule_note VARCHAR(255) NULL,
     created_at VARCHAR(40) NOT NULL,
     approved_at VARCHAR(40) NULL,
     INDEX idx_stores_city_status (city_id, status),
@@ -291,6 +295,32 @@ async function ensureUserExtraColumns(pool: Pool): Promise<void> {
   }
 }
 
+async function ensureStoreExtraColumns(pool: Pool): Promise<void> {
+  const columns: Array<{ name: string; definition: string }> = [
+    { name: "logo_url", definition: "VARCHAR(500) NULL" },
+    { name: "banner_url", definition: "VARCHAR(500) NULL" },
+    { name: "brand_color", definition: "VARCHAR(16) NULL" },
+    { name: "delivery_schedule_note", definition: "VARCHAR(255) NULL" },
+  ];
+
+  const [existing] = await pool.query<RowDataPacket[]>(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stores'`
+  );
+  const existingNames = new Set(
+    existing.map((r) => String(r.COLUMN_NAME).toLowerCase())
+  );
+
+  for (const col of columns) {
+    if (!existingNames.has(col.name)) {
+      await pool.execute(
+        `ALTER TABLE stores ADD COLUMN ${col.name} ${col.definition}`
+      );
+    }
+  }
+}
+
 async function bootstrapMysqlDatabase(): Promise<void> {
   const pool = getMysqlPool();
 
@@ -300,6 +330,7 @@ async function bootstrapMysqlDatabase(): Promise<void> {
 
   // Evolução segura de schema: garante novas colunas opcionais em bancos já criados
   await ensureUserExtraColumns(pool);
+  await ensureStoreExtraColumns(pool);
 
   // Verifica se o banco já foi populado (seed inicial só roda uma vez)
   const [rows] = await pool.query<RowDataPacket[]>(

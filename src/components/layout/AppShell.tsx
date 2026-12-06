@@ -36,9 +36,11 @@ import { formatBRL } from "@/lib/format";
 export function AppShell({
   children,
   hideFloatingCart = false,
+  brandColor,
 }: {
   children: React.ReactNode;
   hideFloatingCart?: boolean;
+  brandColor?: string;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -59,37 +61,27 @@ export function AppShell({
   return (
     <div className="flex min-h-dvh flex-col bg-[#F9FAF8] text-[#1E293B]">
       {/* =====================================================================
-          HEADER MOBILE (Fiel ao protótipo do Figma — Figura 3)
+          HEADER MOBILE (Logo PedeQuat limpa no topo + faixa compacta de cidade)
       ====================================================================== */}
       <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/95 backdrop-blur-md md:hidden">
-        <div className="mx-auto flex max-w-lg items-center justify-between px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setCityModalOpen(true)}
-            className="flex items-center gap-2 text-left"
-          >
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-[#1B6B44]">
-              <MapPin className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="font-display text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Localização atual
-              </p>
-              <p className="flex items-center gap-1 font-display text-sm font-extrabold text-[#1E293B]">
-                Quatipuru - PA
-                <ChevronDown className="h-3.5 w-3.5 text-[#1B6B44]" />
-              </p>
-            </div>
-          </button>
+        <div className="mx-auto flex max-w-lg items-center justify-between px-4 py-2.5">
+          <Link href="/" className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand/logo-pedequat.jpg"
+              alt="PedeQuat"
+              className="h-8 w-auto rounded-lg object-contain"
+            />
+          </Link>
 
           <div className="flex items-center gap-2">
             <Link
               href="/pedidos"
               aria-label="Avisos e pedidos"
-              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600"
             >
               <Bell className="h-4 w-4" />
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#F59E0B]" />
+              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#F59E0B]" />
             </Link>
 
             {user ? (
@@ -101,7 +93,7 @@ export function AppShell({
                     ? "/lojista"
                     : "/perfil"
                 }
-                className="flex h-10 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 font-display text-xs font-bold text-[#1B6B44]"
+                className="flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 font-display text-xs font-bold text-[#1B6B44]"
               >
                 {isAdmin ? (
                   <ShieldCheck className="h-4 w-4" />
@@ -117,20 +109,41 @@ export function AppShell({
                 ) : (
                   <User className="h-4 w-4" />
                 )}
-                <span className="max-w-[78px] truncate">
+                <span className="max-w-[74px] truncate">
                   {user.name.split(" ")[0]}
                 </span>
               </Link>
             ) : (
               <Link
                 href="/entrar"
-                className="flex h-10 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 font-display text-xs font-bold text-[#1B6B44]"
+                className="flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 font-display text-xs font-bold text-[#1B6B44]"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 Entrar
               </Link>
             )}
           </div>
+        </div>
+
+        {/* Faixa compacta de localização (estilo app nativo, discreta e elegante) */}
+        <div className="border-t border-slate-100 bg-[#F9FAF8]/90">
+          <button
+            type="button"
+            onClick={() => setCityModalOpen(true)}
+            className="mx-auto flex w-full max-w-lg items-center justify-between px-4 py-1.5 text-left"
+          >
+            <span className="flex items-center gap-1.5 text-xs text-slate-500">
+              <MapPin
+                className="h-3.5 w-3.5 shrink-0"
+                style={{ color: brandColor || "#1B6B44" }}
+              />
+              <span>Entregando em</span>
+              <strong className="font-display font-extrabold text-[#1E293B]">
+                Quatipuru - PA
+              </strong>
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          </button>
         </div>
       </header>
 
@@ -302,7 +315,10 @@ export function AppShell({
                 </p>
               </div>
             </div>
-            <span className="flex shrink-0 items-center gap-1 rounded-xl bg-[#1B6B44] px-3.5 py-2 font-display text-xs font-extrabold text-white">
+            <span
+              className="flex shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 font-display text-xs font-extrabold text-white"
+              style={{ backgroundColor: brandColor || "#1B6B44" }}
+            >
               Ver Sacola
               <ArrowRight className="h-3.5 w-3.5" />
             </span>

@@ -115,6 +115,11 @@ export interface Store {
   featuredPromoTitle?: string;
   featuredPromoBadge?: string;
   bannerTone: "forest" | "amber" | "slate";
+  /** Identidade visual personalizada da loja (logo, capa, cor e aviso de entrega 24h) */
+  logoUrl?: string;
+  bannerUrl?: string;
+  brandColor?: string;
+  deliveryScheduleNote?: string;
   createdAt: string;
   approvedAt?: string;
 }

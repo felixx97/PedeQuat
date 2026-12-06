@@ -11,15 +11,20 @@
  * 4. CouponsManager (cupons de desconto para vizinhos)
  */
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Bike,
   CheckCircle2,
+  Clock,
   FolderTree,
+  Image as ImageIcon,
+  Loader2,
+  Palette,
   Plus,
   Save,
   Tag,
   Trash2,
+  Upload,
 } from "lucide-react";
 import type {
   Coupon,
@@ -123,6 +128,41 @@ export function CategoriesManager({
   );
 }
 
+const BRAND_COLOR_PRESETS = [
+  { label: "Verde Mercado", hex: "#1B6B44" },
+  { label: "Laranja Padaria", hex: "#D97706" },
+  { label: "Vermelho Lanchonete", hex: "#DC2626" },
+  { label: "Azul Farmácia", hex: "#0369A1" },
+  { label: "Roxo Açaí", hex: "#7C3AED" },
+  { label: "Grafite Construção", hex: "#1E293B" },
+];
+
+async function compressStoreImage(file: File, maxDim: number): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Erro ao preparar imagem.");
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+
+  const encode = (type: string, quality: number) =>
+    new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((blob) => resolve(blob), type, quality)
+    );
+  const webp = await encode("image/webp", 0.82);
+  if (webp && webp.type === "image/webp" && webp.size <= 550 * 1024) {
+    return webp;
+  }
+  const jpeg = await encode("image/jpeg", 0.84);
+  if (jpeg) return jpeg;
+  throw new Error("Não foi possível comprimir a imagem.");
+}
+
 export function StoreSettingsManager({ initialStore }: { initialStore: Store }) {
   const [form, setForm] = useState({
     name: initialStore.name,
@@ -140,9 +180,63 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
     acceptsDelivery: initialStore.acceptsDelivery,
     acceptsPickup: initialStore.acceptsPickup,
     isOpen: initialStore.isOpen,
+    logoUrl: initialStore.logoUrl ?? "",
+    bannerUrl: initialStore.bannerUrl ?? "",
+    brandColor: initialStore.brandColor ?? "#1B6B44",
+    deliveryScheduleNote:
+      initialStore.deliveryScheduleNote ??
+      "Faça seu pedido 24h • Entregas realizadas em horário comercial",
   });
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingField, setUploadingField] = useState<"logo" | "banner" | null>(
+    null
+  );
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleImageUpload = async (
+    target: "logo" | "banner",
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError(null);
+    setUploadingField(target);
+    try {
+      const compressed = await compressStoreImage(
+        file,
+        target === "logo" ? 360 : 960
+      );
+      const ext = compressed.type === "image/webp" ? "webp" : "jpg";
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new File([compressed], `${target}.${ext}`, { type: compressed.type })
+      );
+      const res = await fetch("/api/merchant/upload-image", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setUploadError(data.error ?? "Não foi possível enviar a imagem.");
+        return;
+      }
+      setForm((prev) => ({
+        ...prev,
+        [target === "logo" ? "logoUrl" : "bannerUrl"]: data.url,
+      }));
+    } catch {
+      setUploadError("Falha ao processar a imagem. Tente outro arquivo.");
+    } finally {
+      setUploadingField(null);
+      if (target === "logo" && logoInputRef.current) logoInputRef.current.value = "";
+      if (target === "banner" && bannerInputRef.current)
+        bannerInputRef.current.value = "";
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,6 +266,10 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
           acceptsDelivery: form.acceptsDelivery,
           acceptsPickup: form.acceptsPickup,
           isOpen: form.isOpen,
+          logoUrl: form.logoUrl,
+          bannerUrl: form.bannerUrl,
+          brandColor: form.brandColor,
+          deliveryScheduleNote: form.deliveryScheduleNote,
         }),
       });
       if (res.ok) setSaved(true);
@@ -183,20 +281,183 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
   return (
     <form onSubmit={handleSubmit} className="mx-auto max-w-2xl space-y-5">
       <div>
-        <h1 className="font-display text-2xl font-extrabold text-[#1E293B]">
-          Dados, Horários &amp; Entrega
+        <h1 className="font-display text-xl font-extrabold text-[#1E293B]">
+          Perfil da Loja, Logo, Banner &amp; Horários
         </h1>
         <p className="text-xs text-slate-500">
-          Informações exibidas para os clientes da sua loja em Quatipuru.
+          Personalize a identidade visual da sua loja — as cores, a logo e a capa
+          aparecem para os clientes quando entram no seu perfil.
         </p>
       </div>
 
       {saved && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-[#1B6B44]">
           <CheckCircle2 className="h-4 w-4" />
-          Alterações salvas com sucesso!
+          Alterações salvas com sucesso! Sua vitrine já foi atualizada.
         </div>
       )}
+
+      {uploadError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+          {uploadError}
+        </div>
+      )}
+
+      {/* BLOCO VISUAL — Identidade da Loja (Logo, Banner e Cor Dinâmica) */}
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+        <h2 className="flex items-center gap-2 font-display text-sm font-extrabold text-[#1E293B]">
+          <Palette className="h-4 w-4" style={{ color: form.brandColor }} />
+          Identidade Visual da Loja
+        </h2>
+
+        {/* Prévia ao vivo do perfil da loja */}
+        <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-xs">
+          <div
+            className="relative h-28 w-full overflow-hidden p-4 text-white"
+            style={{
+              backgroundColor: form.brandColor,
+              backgroundImage: form.bannerUrl
+                ? `linear-gradient(120deg, ${form.brandColor}dd, ${form.brandColor}88), url(${form.bannerUrl})`
+                : `linear-gradient(135deg, ${form.brandColor}, #0F172A)`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }}
+          >
+            <div className="flex h-full items-end gap-3">
+              {form.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={form.logoUrl}
+                  alt={form.name}
+                  className="h-14 w-14 shrink-0 rounded-2xl border-2 border-white bg-white object-cover shadow"
+                />
+              ) : (
+                <span
+                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-white bg-white font-display text-base font-extrabold shadow"
+                  style={{ color: form.brandColor }}
+                >
+                  {form.name.slice(0, 2).toUpperCase()}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="truncate font-display text-base font-extrabold text-white drop-shadow-xs">
+                  {form.name || "Sua Loja"}
+                </p>
+                <p className="truncate text-[11px] text-white/90">
+                  {form.deliveryScheduleNote || form.openingHours}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Botões de Upload (Logo + Banner) */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-[#F9FAF8] p-3">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => handleImageUpload("logo", e)}
+              className="hidden"
+            />
+            <p className="text-xs font-bold text-slate-700">Logo da Loja</p>
+            <p className="text-[11px] text-slate-500">
+              Aparece no perfil e nos banners
+            </p>
+            <button
+              type="button"
+              disabled={uploadingField === "logo"}
+              onClick={() => logoInputRef.current?.click()}
+              className="mt-2.5 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#1B6B44] px-3 font-display text-xs font-bold text-white hover:bg-[#145335] disabled:opacity-60"
+            >
+              {uploadingField === "logo" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="h-4 w-4" />
+              )}
+              {uploadingField === "logo"
+                ? "Enviando logo..."
+                : form.logoUrl
+                ? "Trocar logo"
+                : "Enviar logo"}
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-[#F9FAF8] p-3">
+            <input
+              ref={bannerInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => handleImageUpload("banner", e)}
+              className="hidden"
+            />
+            <p className="text-xs font-bold text-slate-700">Banner de Capa</p>
+            <p className="text-[11px] text-slate-500">
+              Foto horizontal da fachada ou destaque
+            </p>
+            <button
+              type="button"
+              disabled={uploadingField === "banner"}
+              onClick={() => bannerInputRef.current?.click()}
+              className="mt-2.5 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 font-display text-xs font-bold text-[#1B6B44] hover:bg-emerald-50 disabled:opacity-60"
+            >
+              {uploadingField === "banner" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ImageIcon className="h-4 w-4" />
+              )}
+              {uploadingField === "banner"
+                ? "Enviando banner..."
+                : form.bannerUrl
+                ? "Trocar banner"
+                : "Enviar banner"}
+            </button>
+          </div>
+        </div>
+
+        {/* Seletor de Cor da Marca */}
+        <div>
+          <label className="text-xs font-bold text-slate-600">
+            Cor principal da empresa (muda as cores do perfil da sua loja)
+          </label>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {BRAND_COLOR_PRESETS.map((preset) => {
+              const selected =
+                form.brandColor.toLowerCase() === preset.hex.toLowerCase();
+              return (
+                <button
+                  key={preset.hex}
+                  type="button"
+                  onClick={() => setForm({ ...form, brandColor: preset.hex })}
+                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                    selected
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
+                  }`}
+                >
+                  <span
+                    className="h-3.5 w-3.5 rounded-full border border-white/50"
+                    style={{ backgroundColor: preset.hex }}
+                  />
+                  {preset.label}
+                </button>
+              );
+            })}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700">
+              <input
+                type="color"
+                value={form.brandColor}
+                onChange={(e) =>
+                  setForm({ ...form, brandColor: e.target.value })
+                }
+                className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
+              />
+              Outra cor
+            </label>
+          </div>
+        </div>
+      </section>
 
       <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
         <div className="sm:col-span-2">
@@ -217,6 +478,39 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
             onChange={(e) => setForm({ ...form, description: e.target.value })}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] p-3 text-sm outline-none focus:border-[#1B6B44]"
           />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
+            <Clock className="h-3.5 w-3.5 text-[#1B6B44]" />
+            Aviso de Pedidos 24h / Horário de Entrega
+          </label>
+          <input
+            type="text"
+            value={form.deliveryScheduleNote}
+            onChange={(e) =>
+              setForm({ ...form, deliveryScheduleNote: e.target.value })
+            }
+            placeholder="Ex.: Faça seu pedido 24h • Entregas somente em horário comercial"
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44]"
+          />
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {[
+              "Faça seu pedido 24h • Entregas em horário comercial",
+              "Entregas somente em horário comercial (07h às 20h)",
+              "Pedidos agendados à noite entregues logo cedo pela manhã",
+            ].map((note) => (
+              <button
+                key={note}
+                type="button"
+                onClick={() =>
+                  setForm({ ...form, deliveryScheduleNote: note })
+                }
+                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:border-emerald-300 hover:text-[#1B6B44]"
+              >
+                {note}
+              </button>
+            ))}
+          </div>
         </div>
         <div>
           <label className="text-xs font-bold text-slate-600">Endereço</label>

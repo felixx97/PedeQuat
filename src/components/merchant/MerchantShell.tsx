@@ -4,28 +4,37 @@
  * =============================================================================
  * src/components/merchant/MerchantShell.tsx — Layout do Painel do Comerciante
  * =============================================================================
- * Responsivo para os dois cenários reais de uso:
- * - No CELULAR (balcão do mercadinho): cabeçalho enxuto + barra inferior fixa.
- * - No COMPUTADOR (caixa da loja): menu lateral fixo com acesso direto a
- *   pedidos, catálogo, cadastro rápido, entregas e financeiro.
+ * Experiência fluida mobile-first e desktop:
+ * - No CELULAR: mantém SEMPRE a mesma barra inferior unificada do app
+ *   (Início | Busca | Pedidos | Admin | Perfil) para o lojista nunca perder
+ *   referência de navegação.
+ * - Ao abrir qualquer subação (Atender Pedidos, Cadastrar Produto, Catálogo,
+ *   Categorias, Entregadores, Cupons, Configurações, Financeiro), a tela sobe
+ *   como um painel/sheet fluido (`animate-sheet-up`) com botão claro de
+ *   "← Voltar" e "X" de fechar no topo.
  */
 
 import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   Bike,
   ClipboardList,
   ExternalLink,
   FolderTree,
+  Home,
   LayoutDashboard,
   LogOut,
   Package,
   PlusCircle,
+  Search,
   Settings,
   Store as StoreIcon,
   Tag,
+  User,
   Wallet,
+  X,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -37,9 +46,43 @@ const NAV_LINKS = [
   { href: "/lojista/categorias", label: "Categorias", icon: FolderTree },
   { href: "/lojista/entregadores", label: "Entregadores", icon: Bike },
   { href: "/lojista/cupons", label: "Cupons", icon: Tag },
-  { href: "/lojista/configuracoes", label: "Dados & Horários", icon: Settings },
+  { href: "/lojista/configuracoes", label: "Perfil, Logo & Cores", icon: Settings },
   { href: "/lojista/financeiro", label: "Financeiro", icon: Wallet },
 ];
+
+function getSubpageMeta(pathname: string): {
+  title: string;
+  backHref: string;
+} {
+  if (pathname === "/lojista/produtos/novo") {
+    return { title: "Cadastrar Produto", backHref: "/lojista/produtos" };
+  }
+  if (pathname.startsWith("/lojista/produtos/") && pathname.endsWith("/editar")) {
+    return { title: "Editar Produto", backHref: "/lojista/produtos" };
+  }
+  if (pathname.startsWith("/lojista/produtos")) {
+    return { title: "Catálogo & Preços", backHref: "/lojista" };
+  }
+  if (pathname.startsWith("/lojista/pedidos")) {
+    return { title: "Atender Pedidos", backHref: "/lojista" };
+  }
+  if (pathname.startsWith("/lojista/categorias")) {
+    return { title: "Categorias da Loja", backHref: "/lojista" };
+  }
+  if (pathname.startsWith("/lojista/entregadores")) {
+    return { title: "Entregadores Parceiros", backHref: "/lojista" };
+  }
+  if (pathname.startsWith("/lojista/cupons")) {
+    return { title: "Promoções & Cupons", backHref: "/lojista" };
+  }
+  if (pathname.startsWith("/lojista/configuracoes")) {
+    return { title: "Perfil, Logo, Cores & Horários", backHref: "/lojista" };
+  }
+  if (pathname.startsWith("/lojista/financeiro")) {
+    return { title: "Extrato & Financeiro", backHref: "/lojista" };
+  }
+  return { title: "Painel Lojista", backHref: "/lojista" };
+}
 
 export function MerchantShell({
   storeName,
@@ -53,6 +96,9 @@ export function MerchantShell({
   const pathname = usePathname();
   const router = useRouter();
   const { logout } = useAuth();
+
+  const isSubpage = pathname !== "/lojista";
+  const subpageMeta = getSubpageMeta(pathname);
 
   const handleLogout = async () => {
     await logout();
@@ -127,18 +173,24 @@ export function MerchantShell({
 
       {/* Coluna principal */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Topo Mobile */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-md md:hidden">
+        {/* Topo Mobile com Logo PedeQuat */}
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#1B6B44]">
-              <StoreIcon className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="font-display text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                PedeQuat Delivery
+            <Link href="/" className="shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/logo-pedequat.jpg"
+                alt="PedeQuat"
+                className="h-7 w-auto rounded-md object-contain"
+              />
+            </Link>
+            <div className="h-5 w-px bg-slate-200" />
+            <div className="min-w-0">
+              <p className="font-display text-[10px] font-bold uppercase tracking-wider text-[#1B6B44]">
+                Admin da Loja
               </p>
-              <p className="font-display text-sm font-extrabold text-[#1E293B]">
-                Painel Lojista
+              <p className="max-w-[130px] truncate font-display text-xs font-extrabold text-[#1E293B]">
+                {storeName}
               </p>
             </div>
           </div>
@@ -161,41 +213,83 @@ export function MerchantShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-4 pb-24 md:px-8 md:py-8">
-          {children}
-        </main>
+        {/* Área de conteúdo: dashboard direto OU sheet/popup fluido com Voltar + X */}
+        {isSubpage ? (
+          <main className="mx-auto w-full max-w-4xl flex-1 pb-24 pt-2 md:px-8 md:py-8">
+            <div className="animate-sheet-up min-h-[calc(100dvh-130px)] rounded-t-3xl border border-slate-200/80 bg-white shadow-[0_-10px_30px_rgba(15,23,42,0.07)] md:min-h-0 md:rounded-3xl md:shadow-sm">
+              {/* Barra superior do sheet com alça visual, botão Voltar e X de fechar */}
+              <div className="sticky top-[53px] z-20 rounded-t-3xl border-b border-slate-100 bg-white/95 px-4 pb-3 pt-2.5 backdrop-blur-md md:top-0">
+                <div className="mx-auto mb-2.5 h-1.5 w-11 rounded-full bg-slate-200 md:hidden" />
+                <div className="flex items-center justify-between gap-2">
+                  <Link
+                    href={subpageMeta.backHref}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 font-display text-xs font-extrabold text-[#1E293B] transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#1B6B44]"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Voltar
+                  </Link>
+
+                  <span className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                    {subpageMeta.title}
+                  </span>
+
+                  <Link
+                    href="/lojista"
+                    aria-label="Fechar e voltar ao painel"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-[#F9FAF8] text-slate-600 transition hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </Link>
+                </div>
+              </div>
+
+              <div className="p-4 md:p-6">{children}</div>
+            </div>
+          </main>
+        ) : (
+          <main className="mx-auto w-full max-w-4xl flex-1 px-4 pb-24 pt-4 md:px-8 md:py-8">
+            {children}
+          </main>
+        )}
       </div>
 
-      {/* Bottom Nav Mobile do Lojista */}
-      <nav className="pb-safe fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden">
+      {/* Bottom Nav Mobile UNIFICADO (mesma barra do app: Início | Busca | Pedidos | Admin | Perfil) */}
+      <nav
+        aria-label="Navegação principal"
+        className="pb-safe fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
+      >
         <div className="mx-auto flex max-w-lg items-center justify-around px-2 pt-2">
           {[
-            { href: "/lojista", label: "Painel", icon: LayoutDashboard },
-            { href: "/lojista/pedidos", label: "Pedidos", icon: ClipboardList },
-            { href: "/lojista/produtos", label: "Catálogo", icon: Package },
+            { href: "/", label: "Início", icon: Home, active: false },
+            { href: "/busca", label: "Busca", icon: Search, active: false },
             {
-              href: "/lojista/produtos/novo",
-              label: "Cadastrar",
-              icon: PlusCircle,
+              href: "/pedidos",
+              label: "Pedidos",
+              icon: ClipboardList,
+              active: false,
             },
-            { href: "/", label: "Vitrine", icon: StoreIcon },
+            {
+              href: "/lojista",
+              label: "Admin",
+              icon: StoreIcon,
+              active: pathname.startsWith("/lojista"),
+            },
+            { href: "/perfil", label: "Perfil", icon: User, active: false },
           ].map((item) => {
             const Icon = item.icon;
-            const active =
-              item.href === "/lojista" || item.href === "/"
-                ? pathname === item.href
-                : pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
-                  active ? "text-[#1B6B44]" : "text-slate-500"
+                className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-bold transition ${
+                  item.active
+                    ? "text-[#1B6B44]"
+                    : "text-slate-500 hover:text-slate-700"
                 }`}
               >
                 <span
-                  className={`flex h-7 w-10 items-center justify-center rounded-full ${
-                    active ? "bg-emerald-50 text-[#1B6B44]" : ""
+                  className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
+                    item.active ? "bg-emerald-50 text-[#1B6B44]" : ""
                   }`}
                 >
                   <Icon className="h-5 w-5" />

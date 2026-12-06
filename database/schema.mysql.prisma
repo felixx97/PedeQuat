@@ -106,10 +106,14 @@ model Store {
   reviewCount        Int                 @default(0)
   status             StoreApprovalStatus @default(PENDING)
   rejectionReason    String?
-  featuredPromoTitle String?
-  featuredPromoBadge String?
-  createdAt          DateTime            @default(now())
-  approvedAt         DateTime?
+  featuredPromoTitle   String?
+  featuredPromoBadge   String?
+  logoUrl              String?             @db.VarChar(500)
+  bannerUrl            String?             @db.VarChar(500)
+  brandColor           String?             @db.VarChar(16)
+  deliveryScheduleNote String?             @db.VarChar(255)
+  createdAt            DateTime            @default(now())
+  approvedAt           DateTime?
 
   owner              User                   @relation(fields: [ownerId], references: [id])
   city               City                   @relation(fields: [cityId], references: [id])
