@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" role="img" aria-label="Produto PedeQuat">
+  <rect width="400" height="300" fill="#F1F5F2" />
+  <circle cx="200" cy="135" r="56" fill="#E8F5EE" />
+  <path d="M174 128 C174 106, 226 106, 226 128" fill="none" stroke="#1B6B44" stroke-width="8" stroke-linecap="round" />
+  <rect x="164" y="126" width="72" height="58" rx="14" fill="#1B6B44" />
+  <circle cx="200" cy="155" r="10" fill="#F59E0B" />
+  <text x="200" y="226" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="700" fill="#1B6B44">PedeQuat • Comércio Local</text>
+</svg>

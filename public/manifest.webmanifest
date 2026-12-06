@@ -1,0 +1,19 @@
+{
+  "name": "PedeQuat — Comércio Local de Quatipuru",
+  "short_name": "PedeQuat",
+  "description": "Marketplace comunitário hiperlocal para pedir em mercadinhos, padarias, farmácias e comércios do seu bairro sem complicação.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F9FAF8",
+  "theme_color": "#1B6B44",
+  "orientation": "portrait-primary",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/brand/icon-pedequat.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

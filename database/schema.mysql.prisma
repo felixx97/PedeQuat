@@ -1,0 +1,240 @@
+// =============================================================================
+// database/schema.mysql.prisma — Modelo Pronto para o MySQL da Hostinger
+// =============================================================================
+// Este arquivo NÃO precisa ser executado agora! Ele já está modelado e
+// documentado para o momento em que você conectar o domínio pedequat.com.br
+// ao banco MySQL do hPanel da Hostinger (veja o passo a passo em DEPLOY_HOSTINGER.md).
+//
+// Todos os preços estão em centavos (`Int`) para evitar erros de arredondamento.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  MERCHANT
+  ADMIN
+}
+
+enum StoreApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ProductUnitType {
+  UNIT
+  KG
+  PACKAGE
+}
+
+enum FulfillmentType {
+  DELIVERY
+  PICKUP
+}
+
+enum PaymentMethod {
+  PIX
+  CARD
+  CASH
+}
+
+enum OrderStatus {
+  RECEIVED
+  PREPARING
+  OUT_FOR_DELIVERY
+  READY_FOR_PICKUP
+  DELIVERED
+  CANCELLED
+}
+
+model City {
+  id                 String   @id @default(cuid())
+  name               String
+  state              String   @db.VarChar(2)
+  slug               String   @unique
+  populationEstimate Int
+  isActive           Boolean  @default(true)
+  stores             Store[]
+}
+
+model User {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  phone          String
+  passwordHash   String
+  role           UserRole @default(CUSTOMER)
+  defaultAddress String?
+  neighborhood   String?
+  createdAt      DateTime @default(now())
+
+  stores         Store[]
+  orders         Order[]
+}
+
+model Store {
+  id                 String              @id @default(cuid())
+  ownerId            String
+  cityId             String
+  name               String
+  slug               String              @unique
+  category           String
+  description        String              @db.Text
+  shortTagline       String
+  address            String
+  neighborhood       String
+  whatsapp           String
+  pixKey             String
+  isOpen             Boolean             @default(false)
+  openingHours       String
+  deliveryFeeCents   Int                 @default(0)
+  estimatedTimeMin   Int                 @default(20)
+  estimatedTimeMax   Int                 @default(35)
+  acceptsDelivery    Boolean             @default(true)
+  acceptsPickup      Boolean             @default(true)
+  rating             Float               @default(5.0)
+  reviewCount        Int                 @default(0)
+  status             StoreApprovalStatus @default(PENDING)
+  rejectionReason    String?
+  featuredPromoTitle String?
+  featuredPromoBadge String?
+  createdAt          DateTime            @default(now())
+  approvedAt         DateTime?
+
+  owner              User                   @relation(fields: [ownerId], references: [id])
+  city               City                   @relation(fields: [cityId], references: [id])
+  categories         StoreSectionCategory[]
+  products           Product[]
+  couriers           Courier[]
+  coupons            Coupon[]
+  orders             Order[]
+
+  @@index([cityId, status])
+  @@index([category])
+}
+
+model StoreSectionCategory {
+  id        String    @id @default(cuid())
+  storeId   String
+  name      String
+  slug      String
+  sortOrder Int       @default(0)
+
+  store     Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  products  Product[]
+
+  @@index([storeId])
+}
+
+model Product {
+  id                String          @id @default(cuid())
+  storeId           String
+  storeCategoryId   String
+  ean               String?         @db.VarChar(32)
+  name              String
+  brandOrigin       String
+  description       String          @db.Text
+  imageUrl          String          @db.VarChar(500)
+  unitType          ProductUnitType @default(UNIT)
+  unitLabel         String
+  priceCents        Int
+  promoPriceCents   Int?
+  stock             Int             @default(0)
+  lowStockAlert     Int             @default(5)
+  isCommunitySeal   Boolean         @default(false)
+  communityProducer String?
+  highlightBadge    String?
+  isFeatured        Boolean         @default(false)
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+
+  store             Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeCategory     StoreSectionCategory @relation(fields: [storeCategoryId], references: [id])
+
+  @@index([storeId, isActive])
+  @@index([ean])
+}
+
+model Courier {
+  id             String  @id @default(cuid())
+  storeId        String
+  name           String
+  phone          String
+  vehicle        String  @default("BIKE")
+  completedCount Int     @default(0)
+  rating         Float   @default(5.0)
+  isActive       Boolean @default(true)
+
+  store          Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orders         Order[]
+}
+
+model Coupon {
+  id              String  @id @default(cuid())
+  storeId         String
+  code            String
+  description     String
+  discountPercent Int
+  minOrderCents   Int     @default(0)
+  isActive        Boolean @default(true)
+
+  store           Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, code])
+}
+
+model Order {
+  id                   String          @id @default(cuid())
+  code                 String          @unique
+  storeId              String
+  customerId           String?
+  courierId            String?
+  customerName         String
+  customerPhone        String
+  customerEmail        String?
+  fulfillmentType      FulfillmentType
+  deliveryAddress      String?
+  deliveryNeighborhood String?
+  deliveryReference    String?
+  paymentMethod        PaymentMethod
+  changeForCents       Int?
+  subtotalCents        Int
+  deliveryFeeCents     Int             @default(0)
+  discountCents        Int             @default(0)
+  couponCode           String?
+  totalCents           Int
+  status               OrderStatus     @default(RECEIVED)
+  createdAt            DateTime        @default(now())
+  preparingAt          DateTime?
+  dispatchedAt         DateTime?
+  deliveredAt          DateTime?
+
+  store                Store           @relation(fields: [storeId], references: [id])
+  customer             User?           @relation(fields: [customerId], references: [id])
+  courier              Courier?        @relation(fields: [courierId], references: [id])
+  items                OrderItem[]
+
+  @@index([storeId, status])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id             String  @id @default(cuid())
+  orderId        String
+  productId      String
+  productName    String
+  unitLabel      String
+  imageUrl       String  @db.VarChar(500)
+  quantity       Int
+  unitPriceCents Int
+  checked        Boolean @default(false)
+
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}

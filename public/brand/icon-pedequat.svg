@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="PedeQuat">
+  <defs>
+    <linearGradient id="pqGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1B6B44" />
+      <stop offset="100%" stop-color="#145335" />
+    </linearGradient>
+  </defs>
+  <!-- Fundo arredondado Verde Floresta (Deep Forest Green #1B6B44) -->
+  <rect width="512" height="512" rx="112" fill="url(#pqGrad)" />
+  <!-- Alça da sacola -->
+  <path d="M196 142 C196 92, 316 92, 316 142" fill="none" stroke="#F59E0B" stroke-width="26" stroke-linecap="round" />
+  <!-- Corpo em formato de Q + sacola -->
+  <circle cx="256" cy="252" r="118" fill="none" stroke="#FFFFFF" stroke-width="34" />
+  <!-- Curva do rio Quatipuru cortando o Q em Warm Mango Amber -->
+  <path d="M112 280 C172 225, 224 218, 258 258 C294 300, 344 334, 404 328" fill="none" stroke="#F59E0B" stroke-width="28" stroke-linecap="round" />
+  <!-- Pin de localização comunitária na base -->
+  <path d="M256 290 C222 290, 198 314, 198 346 C198 390, 256 440, 256 440 C256 440, 314 390, 314 346 C314 314, 290 290, 256 290 Z" fill="#FFFFFF" />
+  <circle cx="256" cy="346" r="22" fill="#1B6B44" />
+</svg>

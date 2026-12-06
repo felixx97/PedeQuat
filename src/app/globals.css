@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/*
+ * =============================================================================
+ * src/app/globals.css — Design Tokens oficiais do PedeQuat (Figma TCC 2026)
+ * =============================================================================
+ * Todas as cores abaixo foram verificadas para contraste WCAG AA em telas
+ * móveis (requisito RNF03 — Legibilidade).
+ */
+
+@theme inline {
+  /* Paleta oficial do PedeQuat */
+  --color-primary: #1b6b44;         /* Deep Forest Green — ações principais e marca */
+  --color-primary-dark: #145335;    /* Hover / estado pressionado */
+  --color-primary-light: #e8f5ee;   /* Fundo suave de badges e destaques */
+  --color-accent: #f59e0b;          /* Warm Mango Amber — ofertas, selos e destaques */
+  --color-accent-dark: #d97706;     /* Hover do botão de destaque */
+  --color-accent-light: #fef3c7;    /* Fundo suave de alertas/ofertas */
+  --color-background: #f9faf8;      /* Clean Off-White — fundo geral do app */
+  --color-surface: #ffffff;         /* Crisp White — cartões de lojas e produtos */
+  --color-on-surface: #1e293b;      /* Dark Slate Text — textos e títulos legíveis */
+  --color-muted: #64748b;           /* Textos secundários de apoio */
+  --color-border-soft: #e2e8f0;     /* Bordas sutis dos cartões */
+
+  /* Tipografia configurada via next/font/google em src/app/layout.tsx */
+  --font-display: var(--font-nunito), system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-lato), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+/* Estilo base da página */
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-on-surface);
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+}
+
+/* Títulos e botões usam Nunito (conforme seção 03 do Brand System no Figma) */
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+/* Oculta barra de rolagem horizontal mantendo o gesto de arrastar no celular */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Utilitário de área segura para celulares com barra inferior (iPhone / Android) */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}

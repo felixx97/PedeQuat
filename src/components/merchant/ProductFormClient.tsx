@@ -1,0 +1,760 @@
+"use client";
+
+/**
+ * =============================================================================
+ * src/components/merchant/ProductFormClient.tsx — Cadastro Rápido (Figma 30:554)
+ * =============================================================================
+ * Implementa fielmente a Figura 8 do TCC (RF09):
+ * - Cadastro Inteligente por Código de Barras (EAN): leitor pela câmera do
+ *   celular (`html5-qrcode`) OU digitação manual -> busca no catálogo PedeQuat /
+ *   Open Food Facts e pré-carrega nome, marca, unidade e foto automaticamente!
+ * - Botões visuais de formato de medição (Por Unidade, Por Quilo, Pacote/Caixa)
+ * - Preço Normal (De) + Preço Promocional (Por) com cálculo automático de % OFF
+ * - Estoque atual (+ / -) + aviso de baixo estoque
+ * - Selo Comunitário ("Colhido no Bairro") + Família Produtora
+ * - Toggle "Exibir na Loja Agora"
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  Barcode,
+  Box,
+  Camera,
+  CheckCircle2,
+  Leaf,
+  Loader2,
+  Minus,
+  Plus,
+  Scale,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Store as StoreIcon,
+  X,
+} from "lucide-react";
+import type {
+  Product,
+  ProductUnitType,
+  StoreSectionCategory,
+} from "@/types/domain";
+import { calcDiscountPercent, formatBRL } from "@/lib/format";
+import { ProductImage } from "@/components/ui/ProductImage";
+
+const PRESET_PHOTOS = [
+  {
+    label: "Tomate / Hortifrúti",
+    url: "https://images.unsplash.com/photo-1546094096-0df4bcaaa337?auto=format&fit=crop&w=480&q=80",
+  },
+  {
+    label: "Banana / Frutas",
+    url: "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=480&q=80",
+  },
+  {
+    label: "Pães / Padaria",
+    url: "https://images.unsplash.com/photo-1549931319-a545dcf3bc73?auto=format&fit=crop&w=480&q=80",
+  },
+  {
+    label: "Café / Mercearia",
+    url: "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=480&q=80",
+  },
+  {
+    label: "Queijo / Frios",
+    url: "https://images.unsplash.com/photo-1486297678162-eb2a19b0a32d?auto=format&fit=crop&w=480&q=80",
+  },
+  {
+    label: "Açaí / Regional",
+    url: "https://images.unsplash.com/photo-1590301157890-4815ed356bc4?auto=format&fit=crop&w=480&q=80",
+  },
+];
+
+function centsToInput(cents?: number): string {
+  if (!cents || cents <= 0) return "";
+  return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+function inputToCents(val: string): number {
+  const clean = val.replace(/[^\d,.-]/g, "").replace(",", ".");
+  const num = Number(clean);
+  if (Number.isNaN(num) || num <= 0) return 0;
+  return Math.round(num * 100);
+}
+
+export function ProductFormClient({
+  categories,
+  initialProduct,
+}: {
+  categories: StoreSectionCategory[];
+  initialProduct?: Product;
+}) {
+  const router = useRouter();
+  const isEditing = Boolean(initialProduct);
+
+  const [ean, setEan] = useState(initialProduct?.ean ?? "");
+  const [eanBanner, setEanBanner] = useState<string | null>(null);
+  const [searchingEan, setSearchingEan] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerError, setScannerError] = useState<string | null>(null);
+  const scannerRef = useRef<{ stop: () => Promise<void> } | null>(null);
+
+  const [imageUrl, setImageUrl] = useState(
+    initialProduct?.imageUrl ?? PRESET_PHOTOS[0].url
+  );
+  const [showPhotoPresets, setShowPhotoPresets] = useState(false);
+
+  const [name, setName] = useState(initialProduct?.name ?? "");
+  const [brandOrigin, setBrandOrigin] = useState(
+    initialProduct?.brandOrigin ?? ""
+  );
+  const [storeCategoryId, setStoreCategoryId] = useState(
+    initialProduct?.storeCategoryId ?? categories[0]?.id ?? ""
+  );
+  const [unitType, setUnitType] = useState<ProductUnitType>(
+    initialProduct?.unitType ?? "UNIT"
+  );
+  const [unitLabel, setUnitLabel] = useState(
+    initialProduct?.unitLabel ?? "Unidade"
+  );
+  const [description, setDescription] = useState(
+    initialProduct?.description ?? ""
+  );
+
+  const [priceStr, setPriceStr] = useState(
+    centsToInput(initialProduct?.priceCents)
+  );
+  const [promoStr, setPromoStr] = useState(
+    centsToInput(initialProduct?.promoPriceCents)
+  );
+  const [stock, setStock] = useState(initialProduct?.stock ?? 20);
+  const [lowStockAlert, setLowStockAlert] = useState(
+    initialProduct?.lowStockAlert ?? 5
+  );
+
+  const [isCommunitySeal, setIsCommunitySeal] = useState(
+    initialProduct?.isCommunitySeal ?? false
+  );
+  const [communityProducer, setCommunityProducer] = useState(
+    initialProduct?.communityProducer ?? ""
+  );
+  const [isActive, setIsActive] = useState(initialProduct?.isActive ?? true);
+
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const priceCents = useMemo(() => inputToCents(priceStr), [priceStr]);
+  const promoCents = useMemo(() => inputToCents(promoStr), [promoStr]);
+  const discountPct = calcDiscountPercent(priceCents, promoCents);
+  const savingsCents =
+    promoCents > 0 && promoCents < priceCents ? priceCents - promoCents : 0;
+
+  // Consulta automática por código de barras (EAN)
+  const lookupEan = async (codeOverride?: string) => {
+    const target = (codeOverride ?? ean).replace(/\D/g, "");
+    if (target.length < 8) {
+      setEanBanner("Digite ao menos 8 números do código de barras.");
+      return;
+    }
+    setSearchingEan(true);
+    setEanBanner(null);
+    try {
+      const res = await fetch(`/api/merchant/ean/${encodeURIComponent(target)}`);
+      const data = await res.json();
+      if (data.found && data.item) {
+        setEan(data.item.ean);
+        setName(data.item.name);
+        setBrandOrigin(data.item.brandOrigin);
+        setUnitLabel(data.item.unitLabel);
+        setUnitType(data.item.unitType ?? "UNIT");
+        if (data.item.imageUrl) setImageUrl(data.item.imageUrl);
+        if (data.item.description) setDescription(data.item.description);
+        if (data.item.suggestedPriceCents > 0) {
+          setPriceStr(centsToInput(data.item.suggestedPriceCents));
+        }
+        setEanBanner(
+          `Código ${data.item.ean} localizado (${data.source})! Campos principais e foto pré-carregados automaticamente.`
+        );
+      } else {
+        setEanBanner(
+          data.message ??
+            "Código não localizado automaticamente. Preencha os campos abaixo."
+        );
+      }
+    } finally {
+      setSearchingEan(false);
+    }
+  };
+
+  // Inicializa o leitor real de câmera (`html5-qrcode`) quando o comerciante abre a câmera
+  useEffect(() => {
+    if (!scannerOpen) return;
+    let active = true;
+    setScannerError(null);
+
+    (async () => {
+      try {
+        const { Html5Qrcode } = await import("html5-qrcode");
+        if (!active) return;
+        const qr = new Html5Qrcode("pedequat-ean-reader");
+        scannerRef.current = {
+          stop: async () => {
+            try {
+              if (qr.isScanning) await qr.stop();
+              qr.clear();
+            } catch {
+              // Ignora
+            }
+          },
+        };
+
+        await qr.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 120 } },
+          async (decodedText) => {
+            setEan(decodedText);
+            setScannerOpen(false);
+            await scannerRef.current?.stop();
+            lookupEan(decodedText);
+          },
+          () => {
+            // Frame sem código ainda
+          }
+        );
+      } catch {
+        if (active) {
+          setScannerError(
+            "Não foi possível abrir a câmera neste aparelho. Você pode digitar o código EAN manualmente ou testar um código pronto abaixo."
+          );
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      scannerRef.current?.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scannerOpen]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (priceCents <= 0) {
+      setErrorMsg("Informe um preço válido maior que zero.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payload = {
+        ean: ean.trim(),
+        name: name.trim(),
+        brandOrigin: brandOrigin.trim() || "Comércio Local",
+        storeCategoryId,
+        description: description.trim(),
+        imageUrl: imageUrl.trim() || "/brand/product-fallback.svg",
+        unitType,
+        unitLabel: unitLabel.trim() || "Unidade",
+        priceCents,
+        promoPriceCents:
+          promoCents > 0 && promoCents < priceCents ? promoCents : null,
+        stock,
+        lowStockAlert,
+        isCommunitySeal,
+        communityProducer: communityProducer.trim(),
+        isActive,
+        isFeatured: true,
+      };
+
+      const url = isEditing
+        ? `/api/merchant/products/${initialProduct!.id}`
+        : "/api/merchant/products";
+      const res = await fetch(url, {
+        method: isEditing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error ?? "Não foi possível salvar o produto.");
+        return;
+      }
+
+      router.push("/lojista/produtos");
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="mx-auto max-w-2xl space-y-5">
+      {/* Cabeçalho */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/lojista/produtos"
+            aria-label="Cancelar"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600"
+          >
+            <X className="h-5 w-5" />
+          </Link>
+          <div>
+            <h1 className="font-display text-xl font-extrabold text-[#1E293B]">
+              {isEditing ? "Editar Produto" : "Cadastrar Novo Produto"}
+            </h1>
+            <p className="text-xs text-slate-500">
+              Pelo celular ou computador, com leitor de código de barras (RF09)
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Aviso de código localizado */}
+      {eanBanner && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-900">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1B6B44]" />
+          <span>{eanBanner}</span>
+        </div>
+      )}
+
+      {/* BLOCO 1 — Cadastro Inteligente por Código de Barras (EAN) */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-display text-sm font-extrabold text-[#1E293B]">
+            <Barcode className="h-4 w-4 text-[#1B6B44]" />
+            Cadastro Inteligente
+          </h2>
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-display text-[11px] font-bold text-[#1B6B44]">
+            <Sparkles className="h-3 w-3" />
+            Auto-Preenchimento
+          </span>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          Escaneie com a câmera ou digite o código EAN para preencher nome e
+          foto automaticamente.
+        </p>
+
+        <button
+          type="button"
+          onClick={() => setScannerOpen((v) => !v)}
+          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 font-display text-sm font-extrabold text-[#1B6B44] hover:bg-emerald-100"
+        >
+          <Camera className="h-4 w-4" />
+          {scannerOpen ? "Fechar Câmera" : "Escanear Código de Barras"}
+        </button>
+
+        {scannerOpen && (
+          <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-950 p-2">
+            <div id="pedequat-ean-reader" className="w-full" />
+            {scannerError && (
+              <p className="p-2 text-xs text-amber-300">{scannerError}</p>
+            )}
+          </div>
+        )}
+
+        <div className="mt-3 flex gap-2">
+          <input
+            type="text"
+            value={ean}
+            onChange={(e) => setEan(e.target.value)}
+            placeholder="Ex.: 789199101032"
+            className="h-11 flex-1 rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm outline-none focus:border-[#1B6B44] focus:bg-white"
+          />
+          <button
+            type="button"
+            disabled={searchingEan}
+            onClick={() => lookupEan()}
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-4 font-display text-xs font-extrabold text-white hover:bg-[#145335] disabled:opacity-60"
+          >
+            {searchingEan ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Search className="h-4 w-4" />
+            )}
+            Buscar
+          </button>
+        </div>
+
+        {/* Atalhos de demonstração rápida para apresentar na banca do TCC */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+          <span>Testar EAN rápido:</span>
+          {[
+            { label: "Tomate (789199101032)", code: "789199101032" },
+            { label: "Coca-Cola 2L", code: "7894900011517" },
+            { label: "Leite Moça", code: "7891000100103" },
+          ].map((sample) => (
+            <button
+              key={sample.code}
+              type="button"
+              onClick={() => {
+                setEan(sample.code);
+                lookupEan(sample.code);
+              }}
+              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700 hover:border-emerald-300 hover:text-[#1B6B44]"
+            >
+              {sample.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* BLOCO 2 — Foto do Produto */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <h2 className="font-display text-sm font-extrabold text-[#1E293B]">
+          Foto do Produto
+        </h2>
+        <div className="mt-3 flex items-center gap-3.5">
+          <ProductImage
+            src={imageUrl}
+            alt={name || "Prévia do produto"}
+            className="h-20 w-20 shrink-0 rounded-2xl border border-slate-200 object-cover"
+          />
+          <div className="min-w-0 flex-1 space-y-2">
+            <input
+              type="url"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder="URL da foto do produto"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-xs outline-none focus:border-[#1B6B44]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPhotoPresets((v) => !v)}
+              className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
+            >
+              {showPhotoPresets
+                ? "Ocultar galeria rápida"
+                : "Escolher de galeria pronta (rápido)"}
+            </button>
+          </div>
+        </div>
+
+        {showPhotoPresets && (
+          <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {PRESET_PHOTOS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setImageUrl(preset.url);
+                  setShowPhotoPresets(false);
+                }}
+                className="overflow-hidden rounded-xl border border-slate-200 text-center hover:border-[#1B6B44]"
+              >
+                <ProductImage
+                  src={preset.url}
+                  alt={preset.label}
+                  className="h-14 w-full object-cover"
+                />
+                <span className="block truncate px-1 py-1 text-[10px] font-semibold text-slate-600">
+                  {preset.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* BLOCO 3 — Informações Principais */}
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <h2 className="font-display text-sm font-extrabold text-[#1E293B]">
+          Informações Principais
+        </h2>
+
+        <div>
+          <label className="text-xs font-bold text-slate-600">
+            Nome do Produto *
+          </label>
+          <input
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Ex.: Tomate Italiano Selecionado Fresco"
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44] focus:bg-white"
+          />
+        </div>
+
+        <div>
+          <label className="text-xs font-bold text-slate-600">
+            Marca / Produtor de Origem *
+          </label>
+          <input
+            type="text"
+            required
+            value={brandOrigin}
+            onChange={(e) => setBrandOrigin(e.target.value)}
+            placeholder="Ex.: Horta Familiar do Seu Zé • Quatipuru"
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44] focus:bg-white"
+          />
+        </div>
+
+        <div>
+          <label className="text-xs font-bold text-slate-600">
+            Categoria na Loja *
+          </label>
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setStoreCategoryId(cat.id)}
+                className={`min-h-10 rounded-full px-4 font-display text-xs font-bold transition ${
+                  storeCategoryId === cat.id
+                    ? "bg-[#1B6B44] text-white"
+                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-300"
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* BLOCO 4 — Tipo de Cobrança & Detalhes */}
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <h2 className="font-display text-sm font-extrabold text-[#1E293B]">
+          Tipo de Cobrança &amp; Detalhes
+        </h2>
+
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { id: "UNIT" as ProductUnitType, label: "Por Unidade", icon: ShoppingBag },
+            { id: "KG" as ProductUnitType, label: "Por Quilo (kg)", icon: Scale },
+            { id: "PACKAGE" as ProductUnitType, label: "Pacote / Caixa", icon: Box },
+          ].map((opt) => {
+            const Icon = opt.icon;
+            const active = unitType === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setUnitType(opt.id)}
+                className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center font-display text-xs font-extrabold transition ${
+                  active
+                    ? "border-[#1B6B44] bg-[#1B6B44] text-white"
+                    : "border-slate-200 bg-slate-50 text-slate-700"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div>
+          <label className="text-xs font-bold text-slate-600">
+            Porção Fracionada / Peso Estimado *
+          </label>
+          <input
+            type="text"
+            required
+            value={unitLabel}
+            onChange={(e) => setUnitLabel(e.target.value)}
+            placeholder="Ex.: Bandeja de 500g • Produtores locais"
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44] focus:bg-white"
+          />
+        </div>
+
+        <div>
+          <label className="text-xs font-bold text-slate-600">
+            Descrição para a Vizinhança
+          </label>
+          <textarea
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Conte o diferencial do produto (ex.: colhido hoje, fornada fresquinha...)"
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] p-3 text-sm outline-none focus:border-[#1B6B44] focus:bg-white"
+          />
+        </div>
+      </section>
+
+      {/* BLOCO 5 — Preço & Estoque com cálculo automático de desconto */}
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-sm font-extrabold text-[#1E293B]">
+            Preço &amp; Estoque
+          </h2>
+          {discountPct && (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-display text-xs font-extrabold text-[#1B6B44]">
+              -{discountPct}% OFF
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-bold text-slate-600">
+              Preço Normal (R$) *
+            </label>
+            <input
+              type="text"
+              required
+              value={priceStr}
+              onChange={(e) => setPriceStr(e.target.value)}
+              placeholder="8,90"
+              className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm font-bold outline-none focus:border-[#1B6B44] focus:bg-white"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-600">
+              Preço Promocional (opcional)
+            </label>
+            <input
+              type="text"
+              value={promoStr}
+              onChange={(e) => setPromoStr(e.target.value)}
+              placeholder="7,40"
+              className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm font-bold text-[#1B6B44] outline-none focus:border-[#1B6B44] focus:bg-white"
+            />
+          </div>
+        </div>
+
+        {savingsCents > 0 && (
+          <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-[#1B6B44]">
+            Economia de {formatBRL(savingsCents)} para o cliente (-{discountPct}%)
+          </p>
+        )}
+
+        <div className="grid grid-cols-2 gap-3 pt-1">
+          <div>
+            <label className="text-xs font-bold text-slate-600">
+              Estoque Atual
+            </label>
+            <div className="mt-1 flex h-11 items-center justify-between rounded-xl border border-slate-200 bg-[#F9FAF8] px-2">
+              <button
+                type="button"
+                onClick={() => setStock((s) => Math.max(0, s - 1))}
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-slate-700 shadow-2xs"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="font-mono text-sm font-extrabold">{stock}</span>
+              <button
+                type="button"
+                onClick={() => setStock((s) => s + 1)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1B6B44] text-white"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-600">
+              Aviso Baixo Estoque
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={lowStockAlert}
+              onChange={(e) => setLowStockAlert(Number(e.target.value) || 0)}
+              className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm font-bold outline-none focus:border-[#1B6B44]"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* BLOCO 6 — Selo Comunitário + Visibilidade imediata */}
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#1B6B44]">
+              <Leaf className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="font-display text-sm font-extrabold text-[#1E293B]">
+                Selo Comunitário (Produção do Bairro)
+              </p>
+              <p className="text-xs text-slate-500">
+                Destaca itens da agricultura familiar e produtores de Quatipuru
+              </p>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={isCommunitySeal}
+            onChange={(e) => setIsCommunitySeal(e.target.checked)}
+            className="h-5 w-5 accent-[#1B6B44]"
+          />
+        </div>
+
+        {isCommunitySeal && (
+          <div>
+            <label className="text-xs font-bold text-slate-600">
+              Família Produtora / Horta Local
+            </label>
+            <input
+              type="text"
+              value={communityProducer}
+              onChange={(e) => setCommunityProducer(e.target.value)}
+              placeholder="Ex.: Horta Comunitária do Setor Sul (Dona Maria & Seu Zé)"
+              className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44]"
+            />
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+              <StoreIcon className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="font-display text-sm font-extrabold text-[#1E293B]">
+                Exibir na Loja Agora
+              </p>
+              <p className="text-xs text-slate-500">
+                Fica visível imediatamente para pedidos dos vizinhos
+              </p>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={isActive}
+            onChange={(e) => setIsActive(e.target.checked)}
+            className="h-5 w-5 accent-[#1B6B44]"
+          />
+        </div>
+      </section>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Ações finais */}
+      <div className="flex gap-3">
+        <Link
+          href="/lojista/produtos"
+          className="flex min-h-12 flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white font-display text-sm font-bold text-slate-700"
+        >
+          Cancelar
+        </Link>
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex min-h-12 flex-[2] items-center justify-center gap-2 rounded-xl bg-[#1B6B44] px-5 font-display text-sm font-extrabold text-white shadow-sm hover:bg-[#145335] disabled:opacity-60"
+        >
+          {saving ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Salvando...
+            </>
+          ) : (
+            <>
+              {isEditing ? "Salvar Alterações" : "Salvar e Publicar"}
+              <ArrowRight className="h-4 w-4" />
+            </>
+          )}
+        </button>
+      </div>
+    </form>
+  );
+}

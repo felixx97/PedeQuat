@@ -1,0 +1,280 @@
+"use client";
+
+/**
+ * =============================================================================
+ * src/context/CartContext.tsx — Sacola Dedicada por Loja (RF04 + Figura 2)
+ * =============================================================================
+ * Regras da Arquitetura da Informação do TCC:
+ * 1. Cada compra pertence a UMA única loja do bairro (evita misturar itens de
+ *    comércios diferentes com entregas e chaves Pix distintas).
+ * 2. Se o morador tentar adicionar um produto de outra loja enquanto já tem
+ *    itens na sacola, mostramos um aviso claro perguntando se deseja trocar.
+ * 3. Mantém também a lista local de códigos de pedidos recentes para quem
+ *    comprou sem criar conta (RNF01) conseguir acompanhar tudo na aba Pedidos.
+ */
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+export interface CartItem {
+  productId: string;
+  name: string;
+  unitLabel: string;
+  imageUrl: string;
+  unitPriceCents: number;
+  quantity: number;
+}
+
+export interface CartState {
+  storeId: string | null;
+  storeName: string | null;
+  storeSlug: string | null;
+  items: CartItem[];
+}
+
+interface PendingStoreSwitch {
+  targetStore: { id: string; name: string; slug: string };
+  item: Omit<CartItem, "quantity">;
+}
+
+interface CartContextValue {
+  cart: CartState;
+  totalItems: number;
+  subtotalCents: number;
+  getQuantity: (productId: string) => number;
+  addItem: (
+    store: { id: string; name: string; slug: string },
+    item: Omit<CartItem, "quantity">
+  ) => void;
+  decrementItem: (productId: string) => void;
+  removeItem: (productId: string) => void;
+  clearCart: () => void;
+  recentOrderCodes: string[];
+  rememberOrderCode: (code: string) => void;
+}
+
+const CART_STORAGE_KEY = "pedequat_cart_v1";
+const RECENT_ORDERS_KEY = "pedequat_recent_orders_v1";
+
+const EMPTY_CART: CartState = {
+  storeId: null,
+  storeName: null,
+  storeSlug: null,
+  items: [],
+};
+
+const CartContext = createContext<CartContextValue | null>(null);
+
+export function CartProvider({ children }: { children: React.ReactNode }) {
+  const [cart, setCart] = useState<CartState>(EMPTY_CART);
+  const [recentOrderCodes, setRecentOrderCodes] = useState<string[]>(["#1084"]);
+  const [pendingSwitch, setPendingSwitch] = useState<PendingStoreSwitch | null>(
+    null
+  );
+  const [hydrated, setHydrated] = useState(false);
+
+  // Carrega sacola e pedidos recentes salvos no aparelho do morador
+  useEffect(() => {
+    try {
+      const savedCart = localStorage.getItem(CART_STORAGE_KEY);
+      if (savedCart) {
+        setCart(JSON.parse(savedCart) as CartState);
+      }
+      const savedOrders = localStorage.getItem(RECENT_ORDERS_KEY);
+      if (savedOrders) {
+        const parsed = JSON.parse(savedOrders) as string[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setRecentOrderCodes(parsed);
+        }
+      }
+    } catch {
+      // Ignora caso localStorage esteja indisponível
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  // Persiste alterações na sacola
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // Ignora erro de cota
+    }
+  }, [cart, hydrated]);
+
+  const addItem = useCallback(
+    (
+      store: { id: string; name: string; slug: string },
+      item: Omit<CartItem, "quantity">
+    ) => {
+      setCart((prev) => {
+        // Se já existem itens de OUTRA loja, pede confirmação antes de limpar
+        if (prev.storeId && prev.storeId !== store.id && prev.items.length > 0) {
+          setPendingSwitch({ targetStore: store, item });
+          return prev;
+        }
+
+        const existing = prev.items.find((i) => i.productId === item.productId);
+        const nextItems = existing
+          ? prev.items.map((i) =>
+              i.productId === item.productId
+                ? { ...i, quantity: Math.min(99, i.quantity + 1) }
+                : i
+            )
+          : [...prev.items, { ...item, quantity: 1 }];
+
+        return {
+          storeId: store.id,
+          storeName: store.name,
+          storeSlug: store.slug,
+          items: nextItems,
+        };
+      });
+    },
+    []
+  );
+
+  const confirmStoreSwitch = useCallback(() => {
+    if (!pendingSwitch) return;
+    setCart({
+      storeId: pendingSwitch.targetStore.id,
+      storeName: pendingSwitch.targetStore.name,
+      storeSlug: pendingSwitch.targetStore.slug,
+      items: [{ ...pendingSwitch.item, quantity: 1 }],
+    });
+    setPendingSwitch(null);
+  }, [pendingSwitch]);
+
+  const decrementItem = useCallback((productId: string) => {
+    setCart((prev) => {
+      const nextItems = prev.items
+        .map((i) =>
+          i.productId === productId ? { ...i, quantity: i.quantity - 1 } : i
+        )
+        .filter((i) => i.quantity > 0);
+
+      if (nextItems.length === 0) return EMPTY_CART;
+      return { ...prev, items: nextItems };
+    });
+  }, []);
+
+  const removeItem = useCallback((productId: string) => {
+    setCart((prev) => {
+      const nextItems = prev.items.filter((i) => i.productId !== productId);
+      if (nextItems.length === 0) return EMPTY_CART;
+      return { ...prev, items: nextItems };
+    });
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCart(EMPTY_CART);
+  }, []);
+
+  const rememberOrderCode = useCallback((code: string) => {
+    setRecentOrderCodes((prev) => {
+      const next = [code, ...prev.filter((c) => c !== code)].slice(0, 15);
+      try {
+        localStorage.setItem(RECENT_ORDERS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignora
+      }
+      return next;
+    });
+  }, []);
+
+  const getQuantity = useCallback(
+    (productId: string) =>
+      cart.items.find((i) => i.productId === productId)?.quantity ?? 0,
+    [cart.items]
+  );
+
+  const totalItems = useMemo(
+    () => cart.items.reduce((acc, item) => acc + item.quantity, 0),
+    [cart.items]
+  );
+
+  const subtotalCents = useMemo(
+    () =>
+      cart.items.reduce(
+        (acc, item) => acc + item.unitPriceCents * item.quantity,
+        0
+      ),
+    [cart.items]
+  );
+
+  return (
+    <CartContext.Provider
+      value={{
+        cart,
+        totalItems,
+        subtotalCents,
+        getQuantity,
+        addItem,
+        decrementItem,
+        removeItem,
+        clearCart,
+        recentOrderCodes,
+        rememberOrderCode,
+      }}
+    >
+      {children}
+
+      {/* Modal didático de proteção de sacola por loja (evita misturar comércios) */}
+      {pendingSwitch && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="font-display text-lg font-extrabold text-[#1E293B]">
+              Iniciar nova sacola?
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Você já tem itens de{" "}
+              <strong className="text-[#1E293B]">{cart.storeName}</strong> na sua
+              sacola. Cada pedido é enviado para uma loja por vez. Deseja trocar
+              para{" "}
+              <strong className="text-[#1B6B44]">
+                {pendingSwitch.targetStore.name}
+              </strong>
+              ?
+            </p>
+            <div className="mt-5 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setPendingSwitch(null)}
+                className="min-h-12 flex-1 rounded-xl border border-slate-200 px-4 font-display text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Manter atual
+              </button>
+              <button
+                type="button"
+                onClick={confirmStoreSwitch}
+                className="min-h-12 flex-1 rounded-xl bg-[#1B6B44] px-4 font-display text-sm font-bold text-white hover:bg-[#145335]"
+              >
+                Trocar loja
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </CartContext.Provider>
+  );
+}
+
+export function useCart() {
+  const ctx = useContext(CartContext);
+  if (!ctx) {
+    throw new Error("useCart deve ser usado dentro de <CartProvider>");
+  }
+  return ctx;
+}
