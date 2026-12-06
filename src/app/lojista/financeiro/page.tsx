@@ -19,12 +19,12 @@ export default async function MerchantFinancePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/entrar?next=/lojista/financeiro");
   if (user.role !== "MERCHANT") redirect("/");
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (!store || store.status !== "APPROVED") redirect("/lojista/aguardando-aprovacao");
 
-  const orders = ordersRepo
-    .listByStore(store.id)
-    .filter((o) => o.status !== "CANCELLED");
+  const orders = (await ordersRepo.listByStore(store.id)).filter(
+    (o) => o.status !== "CANCELLED"
+  );
 
   const pixTotal = orders
     .filter((o) => o.paymentMethod === "PIX")

@@ -238,3 +238,45 @@ model OrderItem {
 
   order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
+
+model CatalogProduct {
+  id             String          @id @default(cuid())
+  ean            String?         @unique @db.VarChar(32)
+  normalizedName String          @db.VarChar(255)
+  name           String
+  brandOrigin    String
+  description    String          @db.Text
+  imageUrl       String          @db.VarChar(500)
+  unitType       ProductUnitType @default(UNIT)
+  unitLabel      String
+  lastPriceCents Int             @default(0)
+  minPriceCents  Int             @default(0)
+  maxPriceCents  Int             @default(0)
+  usageCount     Int             @default(1)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([normalizedName])
+}
+
+model MediaAsset {
+  id                String   @id @default(cuid())
+  mimeType          String   @db.VarChar(64)
+  data              Bytes    @db.MediumBlob
+  sizeBytes         Int
+  uploadedByStoreId String?
+  createdAt         DateTime @default(now())
+}
+
+model EmailNotificationLog {
+  id           String   @id @default(cuid())
+  recipient    String
+  subject      String
+  storeId      String?
+  storeName    String?
+  approveUrl   String?  @db.Text
+  rejectUrl    String?  @db.Text
+  textBody     String   @db.Text
+  deliveryMode String   @db.VarChar(32)
+  sentAt       DateTime @default(now())
+}

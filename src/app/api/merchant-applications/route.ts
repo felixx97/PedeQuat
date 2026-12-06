@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (usersRepo.findByEmail(parsed.data.ownerEmail)) {
+  if (await usersRepo.findByEmail(parsed.data.ownerEmail)) {
     return NextResponse.json(
       { error: "Este e-mail já possui cadastro no PedeQuat." },
       { status: 409 }
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
   }
 
   const passwordHash = await hashPassword(parsed.data.password);
-  const owner = usersRepo.create({
+  const owner = await usersRepo.create({
     name: parsed.data.ownerName,
     email: parsed.data.ownerEmail,
     phone: parsed.data.ownerPhone,
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
     neighborhood: parsed.data.neighborhood,
   });
 
-  const store = storesRepo.createPendingStore({
+  const store = await storesRepo.createPendingStore({
     ownerId: owner.id,
     name: parsed.data.storeName,
     category: parsed.data.category,
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
 
   // Envia o aviso de aprovação para o administrador (ou salva prévia local em dev)
   const emailLog = await sendMerchantApprovalEmail({ store, owner });
-  emailsRepo.add(emailLog);
+  await emailsRepo.add(emailLog);
 
   // Autentica o comerciante para que ele consiga acompanhar a tela de "Aguardando Aprovação"
   await setSessionCookie({
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json(
     {
-      user: toPublicUser(owner),
+      user: await toPublicUser(owner),
       store: { id: store.id, name: store.name, status: store.status },
       message:
         "Solicitação enviada com sucesso! A administração do PedeQuat recebeu seu pedido de entrada e fará a validação.",

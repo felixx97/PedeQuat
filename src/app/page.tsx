@@ -28,10 +28,10 @@ import { productsRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const stores = storesRepo.listApproved();
+export default async function HomePage() {
+  const stores = await storesRepo.listApproved();
   const featuredStores = stores.filter((s) => s.featuredPromoTitle);
-  const allPublicProducts = productsRepo.listPublic();
+  const allPublicProducts = await productsRepo.listPublic();
 
   // Separa destaques da semana e seção de frios/laticínios (espelhando a Figura 3)
   const weeklyHighlights = allPublicProducts

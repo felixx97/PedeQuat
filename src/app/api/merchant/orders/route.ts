@@ -31,8 +31,10 @@ export async function GET() {
   const auth = await requireApprovedMerchant();
   if (!auth.ok) return auth.response;
 
-  const orders = ordersRepo.listByStore(auth.store.id);
-  const couriers = couriersRepo.listByStore(auth.store.id);
+  const [orders, couriers] = await Promise.all([
+    ordersRepo.listByStore(auth.store.id),
+    couriersRepo.listByStore(auth.store.id),
+  ]);
   return NextResponse.json({ orders, couriers, store: auth.store });
 }
 
@@ -46,7 +48,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Atualização inválida." }, { status: 400 });
   }
 
-  const updated = ordersRepo.updateByMerchant(
+  const updated = await ordersRepo.updateByMerchant(
     auth.store.id,
     parsed.data.orderId,
     {

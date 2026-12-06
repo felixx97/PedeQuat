@@ -27,13 +27,19 @@ export default async function AdminPage() {
     redirect("/");
   }
 
+  const [initialStores, cities, emailLogs] = await Promise.all([
+    storesRepo.listAllForAdmin(),
+    citiesRepo.listAll(),
+    emailsRepo.listAll(),
+  ]);
+
   return (
     <AppShell hideFloatingCart>
       <AdminApprovalClient
         adminEmail={allowedEmail}
-        initialStores={storesRepo.listAllForAdmin()}
-        cities={citiesRepo.listAll()}
-        emailLogs={emailsRepo.listAll()}
+        initialStores={initialStores}
+        cities={cities}
+        emailLogs={emailLogs}
       />
     </AppShell>
   );

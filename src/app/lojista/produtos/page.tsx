@@ -17,12 +17,12 @@ export default async function MerchantProductsPage() {
   if (!user) redirect("/entrar?next=/lojista/produtos");
   if (user.role !== "MERCHANT") redirect("/");
 
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (!store || store.status !== "APPROVED") {
     redirect("/lojista/aguardando-aprovacao");
   }
 
-  const products = productsRepo.listByStoreForMerchant(store.id);
+  const products = await productsRepo.listByStoreForMerchant(store.id);
 
   return (
     <MerchantShell storeName={store.name} storeSlug={store.slug}>

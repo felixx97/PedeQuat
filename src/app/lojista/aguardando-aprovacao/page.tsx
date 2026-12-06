@@ -20,7 +20,7 @@ export default async function PendingMerchantApprovalPage() {
   if (!user) redirect("/entrar");
   if (user.role !== "MERCHANT") redirect("/");
 
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (store?.status === "APPROVED") {
     redirect("/lojista");
   }

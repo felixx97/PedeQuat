@@ -233,12 +233,51 @@ export interface EmailNotificationLog {
   sentAt: string;
 }
 
+/**
+ * Catálogo Mestre Comunitário (compartilhado entre todos os lojistas).
+ * Sempre que um comércio cadastra um produto (com foto, descrição ou EAN),
+ * os metadados são guardados aqui para acelerar o cadastro de outros lojistas
+ * com variações ou preços próprios, reutilizando a mesma imagem otimizada.
+ */
+export interface CatalogProduct {
+  id: string;
+  ean?: string;
+  normalizedName: string;
+  name: string;
+  brandOrigin: string;
+  description: string;
+  imageUrl: string;
+  unitType: ProductUnitType;
+  unitLabel: string;
+  lastPriceCents: number;
+  minPriceCents: number;
+  maxPriceCents: number;
+  usageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Imagem otimizada (WebP/JPEG comprimida no envio) salva no banco MySQL
+ * (ou pasta local em dev) para não se perder em reimplantações da Hostinger
+ * e ser reutilizada por múltiplos lojistas via `/api/media/[id]`.
+ */
+export interface MediaAsset {
+  id: string;
+  mimeType: string;
+  dataBase64: string;
+  sizeBytes: number;
+  uploadedByStoreId?: string;
+  createdAt: string;
+}
+
 /** Estrutura completa persistida em `.local-data/store.json` no servidor */
 export interface LocalDatabaseSnapshot {
   cities: City[];
   users: UserRecord[];
   stores: Store[];
   storeCategories: StoreSectionCategory[];
+  catalogProducts: CatalogProduct[];
   products: Product[];
   couriers: Courier[];
   orders: Order[];

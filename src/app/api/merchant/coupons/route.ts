@@ -13,7 +13,7 @@ import { couponsRepo } from "@/lib/repositories";
 export async function GET() {
   const auth = await requireApprovedMerchant();
   if (!auth.ok) return auth.response;
-  return NextResponse.json({ coupons: couponsRepo.listByStore(auth.store.id) });
+  return NextResponse.json({ coupons: await couponsRepo.listByStore(auth.store.id) });
 }
 
 export async function POST(request: Request) {
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const coupon = couponsRepo.create(auth.store.id, parsed.data);
+  const coupon = await couponsRepo.create(auth.store.id, parsed.data);
   return NextResponse.json({ coupon }, { status: 201 });
 }
 
@@ -43,6 +43,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Cupom inválido." }, { status: 400 });
   }
 
-  const updated = couponsRepo.toggleActive(auth.store.id, parsed.data.couponId);
+  const updated = await couponsRepo.toggleActive(auth.store.id, parsed.data.couponId);
   return NextResponse.json({ coupon: updated });
 }

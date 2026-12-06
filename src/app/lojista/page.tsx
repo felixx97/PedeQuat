@@ -26,16 +26,17 @@ export default async function MerchantHomePage() {
   if (!user) redirect("/entrar?next=/lojista");
   if (user.role !== "MERCHANT") redirect("/");
 
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (!store || store.status !== "APPROVED") {
     redirect("/lojista/aguardando-aprovacao");
   }
 
-  const orders = ordersRepo.listByStore(store.id);
-  const products = productsRepo.listByStoreForMerchant(store.id);
-  const activeCouriersCount = couriersRepo
-    .listByStore(store.id)
-    .filter((c) => c.isActive).length;
+  const [orders, products, couriers] = await Promise.all([
+    ordersRepo.listByStore(store.id),
+    productsRepo.listByStoreForMerchant(store.id),
+    couriersRepo.listByStore(store.id),
+  ]);
+  const activeCouriersCount = couriers.filter((c) => c.isActive).length;
 
   return (
     <MerchantShell storeName={store.name} storeSlug={store.slug}>

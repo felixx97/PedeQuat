@@ -18,8 +18,63 @@
  */
 
 import bcrypt from "bcryptjs";
-import type { LocalDatabaseSnapshot } from "@/types/domain";
+import type {
+  CatalogProduct,
+  LocalDatabaseSnapshot,
+  Product,
+} from "@/types/domain";
 import { getAdminApprovalEmail } from "@/lib/auth/session";
+
+export function normalizeCatalogName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildCatalogFromProducts(products: Product[]): CatalogProduct[] {
+  const map = new Map<string, CatalogProduct>();
+  for (const p of products) {
+    const normalizedName = normalizeCatalogName(p.name);
+    const key = p.ean ? `ean:${p.ean}` : `name:${normalizedName}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.usageCount += 1;
+      existing.minPriceCents = Math.min(existing.minPriceCents, p.priceCents);
+      existing.maxPriceCents = Math.max(existing.maxPriceCents, p.priceCents);
+      existing.lastPriceCents = p.priceCents;
+      if (!existing.ean && p.ean) existing.ean = p.ean;
+      if (
+        (!existing.imageUrl || existing.imageUrl === "/brand/product-fallback.svg") &&
+        p.imageUrl
+      ) {
+        existing.imageUrl = p.imageUrl;
+      }
+    } else {
+      map.set(key, {
+        id: `catprod-${p.id.replace(/^prod-/, "")}`,
+        ean: p.ean,
+        normalizedName,
+        name: p.name,
+        brandOrigin: p.brandOrigin,
+        description: p.description,
+        imageUrl: p.imageUrl,
+        unitType: p.unitType,
+        unitLabel: p.unitLabel,
+        lastPriceCents: p.priceCents,
+        minPriceCents: p.priceCents,
+        maxPriceCents: p.priceCents,
+        usageCount: 1,
+        createdAt: p.createdAt,
+        updatedAt: p.createdAt,
+      });
+    }
+  }
+  return Array.from(map.values());
+}
 
 export function createInitialSeed(): LocalDatabaseSnapshot {
   const adminEmail = getAdminApprovalEmail();
@@ -35,8 +90,9 @@ export function createInitialSeed(): LocalDatabaseSnapshot {
   const minutesAgo = (mins: number) =>
     new Date(now.getTime() - mins * 60_000).toISOString();
 
-  return {
+  const snapshot: LocalDatabaseSnapshot = {
     nextOrderNumber: 1088,
+    catalogProducts: [],
 
     cities: [
       {
@@ -1013,4 +1069,7 @@ export function createInitialSeed(): LocalDatabaseSnapshot {
       },
     ],
   };
+
+  snapshot.catalogProducts = buildCatalogFromProducts(snapshot.products);
+  return snapshot;
 }

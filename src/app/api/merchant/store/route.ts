@@ -31,6 +31,6 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const updated = storesRepo.updateSettings(auth.store.id, parsed.data);
+  const updated = await storesRepo.updateSettings(auth.store.id, parsed.data);
   return NextResponse.json({ store: updated });
 }

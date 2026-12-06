@@ -18,18 +18,20 @@ interface ProductImageProps {
 }
 
 export function ProductImage({ src, alt, className = "" }: ProductImageProps) {
-  const [imgSrc, setImgSrc] = useState(src || "/brand/product-fallback.svg");
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const resolvedSrc =
+    !src || failedSrc === src ? "/brand/product-fallback.svg" : src;
 
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={imgSrc}
+      src={resolvedSrc}
       alt={alt}
       loading="lazy"
       decoding="async"
       onError={() => {
-        if (imgSrc !== "/brand/product-fallback.svg") {
-          setImgSrc("/brand/product-fallback.svg");
+        if (src && failedSrc !== src) {
+          setFailedSrc(src);
         }
       }}
       className={className}

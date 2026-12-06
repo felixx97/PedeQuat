@@ -12,7 +12,7 @@ export async function GET(
   context: { params: Promise<{ code: string }> }
 ) {
   const { code } = await context.params;
-  const order = ordersRepo.findByCode(decodeURIComponent(code));
+  const order = await ordersRepo.findByCode(decodeURIComponent(code));
   if (!order) {
     return NextResponse.json(
       { error: "Pedido não encontrado." },

@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const existing = usersRepo.findByEmail(parsed.data.email);
+  const existing = await usersRepo.findByEmail(parsed.data.email);
   if (existing) {
     return NextResponse.json(
       { error: "Já existe uma conta cadastrada com este e-mail." },
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
   }
 
   const passwordHash = await hashPassword(parsed.data.password);
-  const user = usersRepo.create({
+  const user = await usersRepo.create({
     name: parsed.data.name,
     email: parsed.data.email,
     phone: parsed.data.phone,
@@ -63,5 +63,5 @@ export async function POST(request: Request) {
     role: user.role,
   });
 
-  return NextResponse.json({ user: toPublicUser(user) }, { status: 201 });
+  return NextResponse.json({ user: await toPublicUser(user) }, { status: 201 });
 }

@@ -32,7 +32,7 @@ export default async function OrderTrackingPage({
 }) {
   const { codigo } = await params;
   const { novo } = await searchParams;
-  const order = ordersRepo.findByCode(decodeURIComponent(codigo));
+  const order = await ordersRepo.findByCode(decodeURIComponent(codigo));
 
   if (!order) {
     return (

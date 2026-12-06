@@ -21,10 +21,16 @@ export async function GET() {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
 
+  const [stores, cities, emailLogs] = await Promise.all([
+    storesRepo.listAllForAdmin(),
+    citiesRepo.listAll(),
+    emailsRepo.listAll(),
+  ]);
+
   return NextResponse.json({
-    stores: storesRepo.listAllForAdmin(),
-    cities: citiesRepo.listAll(),
-    emailLogs: emailsRepo.listAll(),
+    stores,
+    cities,
+    emailLogs,
   });
 }
 
@@ -38,7 +44,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Decisão inválida." }, { status: 400 });
   }
 
-  const updated = storesRepo.setApprovalStatus(
+  const updated = await storesRepo.setApprovalStatus(
     parsed.data.storeId,
     parsed.data.status,
     parsed.data.rejectionReason

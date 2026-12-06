@@ -50,7 +50,7 @@ export async function PATCH(
         : parsed.data.promoPriceCents,
   };
 
-  const updated = productsRepo.update(auth.store.id, id, patch);
+  const updated = await productsRepo.update(auth.store.id, id, patch);
   if (!updated) {
     return NextResponse.json({ error: "Produto não encontrado." }, { status: 404 });
   }
@@ -65,7 +65,7 @@ export async function DELETE(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const removed = productsRepo.remove(auth.store.id, id);
+  const removed = await productsRepo.remove(auth.store.id, id);
   if (!removed) {
     return NextResponse.json({ error: "Produto não encontrado." }, { status: 404 });
   }

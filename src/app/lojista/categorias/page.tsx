@@ -16,12 +16,13 @@ export default async function MerchantCategoriesPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/entrar?next=/lojista/categorias");
   if (user.role !== "MERCHANT") redirect("/");
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (!store || store.status !== "APPROVED") redirect("/lojista/aguardando-aprovacao");
+  const initialCategories = await storesRepo.listCategories(store.id);
 
   return (
     <MerchantShell storeName={store.name} storeSlug={store.slug}>
-      <CategoriesManager initialCategories={storesRepo.listCategories(store.id)} />
+      <CategoriesManager initialCategories={initialCategories} />
     </MerchantShell>
   );
 }

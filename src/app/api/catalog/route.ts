@@ -14,16 +14,17 @@ export async function GET(request: Request) {
   const category = searchParams.get("category") ?? "tudo";
   const onlyOpen = searchParams.get("open") === "1";
 
-  const stores = storesRepo.listApproved({
-    query: q,
-    category: category === "lojas" ? "tudo" : category,
-    onlyOpen,
-  });
-
-  const products = productsRepo.listPublic({
-    query: q,
-    categorySlug: category === "lojas" ? "tudo" : category,
-  });
+  const [stores, products] = await Promise.all([
+    storesRepo.listApproved({
+      query: q,
+      category: category === "lojas" ? "tudo" : category,
+      onlyOpen,
+    }),
+    productsRepo.listPublic({
+      query: q,
+      categorySlug: category === "lojas" ? "tudo" : category,
+    }),
+  ]);
 
   return NextResponse.json({ stores, products });
 }

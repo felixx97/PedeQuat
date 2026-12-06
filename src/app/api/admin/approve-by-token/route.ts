@@ -30,7 +30,7 @@ export async function GET(request: Request) {
   }
 
   const nextStatus = payload.action === "APPROVE" ? "APPROVED" : "REJECTED";
-  const updated = storesRepo.setApprovalStatus(payload.storeId, nextStatus);
+  const updated = await storesRepo.setApprovalStatus(payload.storeId, nextStatus);
 
   if (!updated) {
     return NextResponse.redirect(new URL("/admin", request.url));

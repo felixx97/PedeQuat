@@ -37,7 +37,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const store = storesRepo.findBySlug(slug);
+  const store = await storesRepo.findBySlug(slug);
   if (!store || store.status !== "APPROVED") {
     return { title: "Loja não encontrada" };
   }
@@ -53,16 +53,16 @@ export default async function StorePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const store = storesRepo.findBySlug(slug);
+  const store = await storesRepo.findBySlug(slug);
 
   if (!store || store.status !== "APPROVED") {
     notFound();
   }
 
-  const categories = storesRepo.listCategories(store.id);
-  const products = productsRepo
-    .listPublic({ storeId: store.id })
-    .map((p) => p);
+  const [categories, products] = await Promise.all([
+    storesRepo.listCategories(store.id),
+    productsRepo.listPublic({ storeId: store.id }),
+  ]);
   const catMeta = getCategoryMeta(store.category);
 
   // JSON-LD LocalBusiness para destacar a loja nas buscas locais do Google

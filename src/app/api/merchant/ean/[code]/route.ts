@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server";
 import { requireApprovedMerchant } from "@/lib/auth/guards";
-import { productsRepo } from "@/lib/repositories";
+import { catalogRepo, productsRepo } from "@/lib/repositories";
 
 /** Catálogo demonstrativo interno para códigos comuns no varejo brasileiro */
 const BUILTIN_EAN_CATALOG: Record<
@@ -74,8 +74,30 @@ export async function GET(
     );
   }
 
-  // 1. Procura na base local já cadastrada no PedeQuat
-  const localProduct = productsRepo.findByEan(ean);
+  // 1. Procura no Catálogo Mestre Comunitário (compartilhado entre todos os lojistas)
+  const masterItem = await catalogRepo.findByEan(ean);
+  if (masterItem) {
+    return NextResponse.json({
+      found: true,
+      source: "Catálogo Comunitário PedeQuat",
+      item: {
+        ean,
+        name: masterItem.name,
+        brandOrigin: masterItem.brandOrigin,
+        unitLabel: masterItem.unitLabel,
+        unitType: masterItem.unitType,
+        imageUrl: masterItem.imageUrl,
+        suggestedPriceCents: masterItem.lastPriceCents,
+        minPriceCents: masterItem.minPriceCents,
+        maxPriceCents: masterItem.maxPriceCents,
+        usageCount: masterItem.usageCount,
+        description: masterItem.description,
+      },
+    });
+  }
+
+  // 2. Procura em produtos já cadastrados no PedeQuat
+  const localProduct = await productsRepo.findByEan(ean);
   if (localProduct) {
     return NextResponse.json({
       found: true,

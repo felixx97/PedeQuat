@@ -1,39 +1,295 @@
 /**
  * =============================================================================
- * src/lib/repositories/index.ts — Camada de Repositórios (Padrão Repository)
+ * src/lib/repositories/index.ts — Camada de Repositórios (MySQL + Fallback Local)
  * =============================================================================
  * TODA leitura e gravação de dados do PedeQuat passa por este arquivo.
  *
- * Benefícios didáticos e arquiteturais:
- * 1. Desacoplamento: as páginas e APIs não sabem se os dados vêm do arquivo
- *    local ou do MySQL da Hostinger. Quando você ativar o banco na Hostinger,
- *    só atualizamos este diretório.
- * 2. Segurança: nunca devolvemos `passwordHash` para o front-end e sempre
- *    recalculamos preços, descontos e totais dos pedidos no servidor.
+ * Como funciona:
+ * - Quando `DATABASE_URL` está configurada (Hostinger MySQL), usa queries SQL
+ *   parametrizadas (protegidas contra SQL Injection) via `mysql2/promise`,
+ *   criando todas as tabelas automaticamente na primeira execução.
+ * - Quando `DATABASE_URL` está vazia (ambiente local de desenvolvimento sem
+ *   MySQL), usa automaticamente `.local-data/store.json`.
+ * - Inclui `catalogRepo` (Catálogo Mestre Comunitário compartilhado entre
+ *   lojistas) e `mediaRepo` (armazenamento de fotos comprimidas no banco).
  */
 
 import crypto from "crypto";
+import type { RowDataPacket } from "mysql2/promise";
 import type {
+  CatalogProduct,
   City,
   Coupon,
   Courier,
   EmailNotificationLog,
   Order,
+  OrderItem,
   OrderStatus,
   Product,
+  ProductUnitType,
   PublicUser,
   Store,
   StoreCategorySlug,
   StoreSectionCategory,
   UserRecord,
 } from "@/types/domain";
+import { normalizeCatalogName } from "@/data/seed";
 import { getEffectivePriceCents, slugify } from "@/lib/format";
-import { mutateDatabase, readDatabase } from "@/lib/repositories/db-store";
+import {
+  mutateDatabase,
+  readDatabase,
+  readLocalMediaAsset,
+  writeLocalMediaAsset,
+} from "@/lib/repositories/db-store";
+import { ensureMysqlReady, isMysqlEnabled } from "@/lib/repositories/mysql-store";
+
+/* -------------------------------------------------------------------------- */
+/* Mapeadores de linhas MySQL -> Tipos de Domínio                             */
+/* -------------------------------------------------------------------------- */
+
+function mapCity(r: RowDataPacket): City {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    state: String(r.state),
+    slug: String(r.slug),
+    populationEstimate: Number(r.population_estimate ?? 0),
+    isActive: Boolean(r.is_active),
+  };
+}
+
+function mapUser(r: RowDataPacket): UserRecord {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    email: String(r.email),
+    phone: String(r.phone),
+    passwordHash: String(r.password_hash),
+    role: r.role as UserRecord["role"],
+    defaultAddress: r.default_address ?? undefined,
+    neighborhood: r.neighborhood ?? undefined,
+    createdAt: String(r.created_at),
+  };
+}
+
+function mapStore(r: RowDataPacket): Store {
+  return {
+    id: String(r.id),
+    ownerId: String(r.owner_id),
+    cityId: String(r.city_id),
+    name: String(r.name),
+    slug: String(r.slug),
+    category: r.category as StoreCategorySlug,
+    description: String(r.description),
+    shortTagline: String(r.short_tagline),
+    address: String(r.address),
+    neighborhood: String(r.neighborhood),
+    distanceLabel: String(r.distance_label ?? "No bairro"),
+    whatsapp: String(r.whatsapp),
+    pixKey: String(r.pix_key),
+    isOpen: Boolean(r.is_open),
+    openingHours: String(r.opening_hours),
+    deliveryFeeCents: Number(r.delivery_fee_cents ?? 0),
+    estimatedTimeMin: Number(r.estimated_time_min ?? 20),
+    estimatedTimeMax: Number(r.estimated_time_max ?? 35),
+    acceptsDelivery: Boolean(r.accepts_delivery),
+    acceptsPickup: Boolean(r.accepts_pickup),
+    rating: Number(r.rating ?? 5.0),
+    reviewCount: Number(r.review_count ?? 0),
+    status: r.status as Store["status"],
+    rejectionReason: r.rejection_reason ?? undefined,
+    featuredPromoTitle: r.featured_promo_title ?? undefined,
+    featuredPromoBadge: r.featured_promo_badge ?? undefined,
+    bannerTone: (r.banner_tone as Store["bannerTone"]) ?? "forest",
+    createdAt: String(r.created_at),
+    approvedAt: r.approved_at ?? undefined,
+  };
+}
+
+function mapCategory(r: RowDataPacket): StoreSectionCategory {
+  return {
+    id: String(r.id),
+    storeId: String(r.store_id),
+    name: String(r.name),
+    slug: String(r.slug),
+    sortOrder: Number(r.sort_order ?? 0),
+  };
+}
+
+function mapCatalogProduct(r: RowDataPacket): CatalogProduct {
+  return {
+    id: String(r.id),
+    ean: r.ean ?? undefined,
+    normalizedName: String(r.normalized_name),
+    name: String(r.name),
+    brandOrigin: String(r.brand_origin),
+    description: String(r.description ?? ""),
+    imageUrl: String(r.image_url),
+    unitType: r.unit_type as ProductUnitType,
+    unitLabel: String(r.unit_label),
+    lastPriceCents: Number(r.last_price_cents ?? 0),
+    minPriceCents: Number(r.min_price_cents ?? 0),
+    maxPriceCents: Number(r.max_price_cents ?? 0),
+    usageCount: Number(r.usage_count ?? 1),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  };
+}
+
+function mapProduct(r: RowDataPacket): Product {
+  return {
+    id: String(r.id),
+    storeId: String(r.store_id),
+    storeCategoryId: String(r.store_category_id),
+    categoryName: String(r.category_name),
+    ean: r.ean ?? undefined,
+    name: String(r.name),
+    brandOrigin: String(r.brand_origin),
+    description: String(r.description ?? ""),
+    imageUrl: String(r.image_url),
+    unitType: r.unit_type as ProductUnitType,
+    unitLabel: String(r.unit_label),
+    priceCents: Number(r.price_cents),
+    promoPriceCents:
+      r.promo_price_cents !== null && r.promo_price_cents !== undefined
+        ? Number(r.promo_price_cents)
+        : undefined,
+    stock: Number(r.stock ?? 0),
+    lowStockAlert: Number(r.low_stock_alert ?? 5),
+    isCommunitySeal: Boolean(r.is_community_seal),
+    communityProducer: r.community_producer ?? undefined,
+    highlightBadge: r.highlight_badge ?? undefined,
+    isFeatured: Boolean(r.is_featured),
+    isActive: Boolean(r.is_active),
+    createdAt: String(r.created_at),
+  };
+}
+
+function mapCourier(r: RowDataPacket): Courier {
+  return {
+    id: String(r.id),
+    storeId: String(r.store_id),
+    name: String(r.name),
+    phone: String(r.phone),
+    vehicle: (r.vehicle as "BIKE" | "MOTO") ?? "BIKE",
+    completedCount: Number(r.completed_count ?? 0),
+    rating: Number(r.rating ?? 5.0),
+    isActive: Boolean(r.is_active),
+  };
+}
+
+function mapCoupon(r: RowDataPacket): Coupon {
+  return {
+    id: String(r.id),
+    storeId: String(r.store_id),
+    code: String(r.code),
+    description: String(r.description),
+    discountPercent: Number(r.discount_percent),
+    minOrderCents: Number(r.min_order_cents ?? 0),
+    isActive: Boolean(r.is_active),
+  };
+}
+
+function mapOrderItem(r: RowDataPacket): OrderItem {
+  return {
+    id: String(r.id),
+    productId: String(r.product_id),
+    productName: String(r.product_name),
+    unitLabel: String(r.unit_label),
+    imageUrl: String(r.image_url),
+    quantity: Number(r.quantity),
+    unitPriceCents: Number(r.unit_price_cents),
+    checked: Boolean(r.checked),
+  };
+}
+
+function mapOrder(r: RowDataPacket, items: OrderItem[]): Order {
+  return {
+    id: String(r.id),
+    code: String(r.code),
+    storeId: String(r.store_id),
+    storeName: String(r.store_name),
+    storeWhatsapp: String(r.store_whatsapp),
+    storePixKey: String(r.store_pix_key),
+    customerId: r.customer_id ?? undefined,
+    courierId: r.courier_id ?? undefined,
+    courierName: r.courier_name ?? undefined,
+    courierPhone: r.courier_phone ?? undefined,
+    courierVehicle: (r.courier_vehicle as "BIKE" | "MOTO" | null) ?? undefined,
+    courierRating:
+      r.courier_rating !== null && r.courier_rating !== undefined
+        ? Number(r.courier_rating)
+        : undefined,
+    courierCompletedCount:
+      r.courier_completed_count !== null &&
+      r.courier_completed_count !== undefined
+        ? Number(r.courier_completed_count)
+        : undefined,
+    customerName: String(r.customer_name),
+    customerPhone: String(r.customer_phone),
+    customerEmail: r.customer_email ?? undefined,
+    fulfillmentType: r.fulfillment_type as Order["fulfillmentType"],
+    deliveryAddress: r.delivery_address ?? undefined,
+    deliveryNeighborhood: r.delivery_neighborhood ?? undefined,
+    deliveryReference: r.delivery_reference ?? undefined,
+    paymentMethod: r.payment_method as Order["paymentMethod"],
+    changeForCents:
+      r.change_for_cents !== null && r.change_for_cents !== undefined
+        ? Number(r.change_for_cents)
+        : undefined,
+    subtotalCents: Number(r.subtotal_cents),
+    deliveryFeeCents: Number(r.delivery_fee_cents ?? 0),
+    discountCents: Number(r.discount_cents ?? 0),
+    couponCode: r.coupon_code ?? undefined,
+    totalCents: Number(r.total_cents),
+    status: r.status as OrderStatus,
+    items,
+    createdAt: String(r.created_at),
+    preparingAt: r.preparing_at ?? undefined,
+    dispatchedAt: r.dispatched_at ?? undefined,
+    deliveredAt: r.delivered_at ?? undefined,
+  };
+}
+
+function mapEmailLog(r: RowDataPacket): EmailNotificationLog {
+  return {
+    id: String(r.id),
+    to: String(r.recipient),
+    subject: String(r.subject),
+    storeId: r.store_id ?? undefined,
+    storeName: r.store_name ?? undefined,
+    approveUrl: r.approve_url ?? undefined,
+    rejectUrl: r.reject_url ?? undefined,
+    textBody: String(r.text_body),
+    deliveryMode: r.delivery_mode as "SMTP" | "LOCAL_PREVIEW",
+    sentAt: String(r.sent_at),
+  };
+}
+
+async function attachOrderItems(
+  orders: RowDataPacket[]
+): Promise<Order[]> {
+  if (orders.length === 0) return [];
+  const pool = await ensureMysqlReady();
+  const ids = orders.map((o) => String(o.id));
+  const placeholders = ids.map(() => "?").join(",");
+  const [itemRows] = await pool.query<RowDataPacket[]>(
+    `SELECT * FROM order_items WHERE order_id IN (${placeholders})`,
+    ids
+  );
+  const byOrder = new Map<string, OrderItem[]>();
+  for (const row of itemRows) {
+    const oid = String(row.order_id);
+    const list = byOrder.get(oid) ?? [];
+    list.push(mapOrderItem(row));
+    byOrder.set(oid, list);
+  }
+  return orders.map((row) => mapOrder(row, byOrder.get(String(row.id)) ?? []));
+}
 
 /** Remove o hash de senha antes de retornar um usuário para fora do servidor. */
-export function toPublicUser(user: UserRecord): PublicUser {
-  const db = readDatabase();
-  const ownedStore = db.stores.find((s) => s.ownerId === user.id);
+export async function toPublicUser(user: UserRecord): Promise<PublicUser> {
+  const ownedStore = await storesRepo.findByOwnerId(user.id);
   return {
     id: user.id,
     name: user.name,
@@ -47,45 +303,131 @@ export function toPublicUser(user: UserRecord): PublicUser {
   };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Cidades                                                                    */
+/* -------------------------------------------------------------------------- */
+
 export const citiesRepo = {
-  listAll(): City[] {
+  async listAll(): Promise<City[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>("SELECT * FROM cities");
+      return rows.map(mapCity);
+    }
     return readDatabase().cities;
   },
-  getPrimary(): City {
-    const cities = readDatabase().cities;
+
+  async getPrimary(): Promise<City> {
+    const cities = await citiesRepo.listAll();
     return cities.find((c) => c.isActive) ?? cities[0];
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Usuários                                                                   */
+/* -------------------------------------------------------------------------- */
+
 export const usersRepo = {
-  findByEmail(email: string): UserRecord | undefined {
+  async findByEmail(email: string): Promise<UserRecord | undefined> {
     const normalized = email.trim().toLowerCase();
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1",
+        [normalized]
+      );
+      return rows[0] ? mapUser(rows[0]) : undefined;
+    }
     return readDatabase().users.find(
       (u) => u.email.trim().toLowerCase() === normalized
     );
   },
 
-  findById(id: string): UserRecord | undefined {
+  async findById(id: string): Promise<UserRecord | undefined> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM users WHERE id = ? LIMIT 1",
+        [id]
+      );
+      return rows[0] ? mapUser(rows[0]) : undefined;
+    }
     return readDatabase().users.find((u) => u.id === id);
   },
 
-  create(user: Omit<UserRecord, "id" | "createdAt">): UserRecord {
+  async create(user: Omit<UserRecord, "id" | "createdAt">): Promise<UserRecord> {
+    const record: UserRecord = {
+      ...user,
+      email: user.email.trim().toLowerCase(),
+      id: `user-${crypto.randomUUID().slice(0, 8)}`,
+      createdAt: new Date().toISOString(),
+    };
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO users (id, name, email, phone, password_hash, role, default_address, neighborhood, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          record.id,
+          record.name,
+          record.email,
+          record.phone,
+          record.passwordHash,
+          record.role,
+          record.defaultAddress ?? null,
+          record.neighborhood ?? null,
+          record.createdAt,
+        ]
+      );
+      return record;
+    }
+
     return mutateDatabase((db) => {
-      const record: UserRecord = {
-        ...user,
-        email: user.email.trim().toLowerCase(),
-        id: `user-${crypto.randomUUID().slice(0, 8)}`,
-        createdAt: new Date().toISOString(),
-      };
       db.users.push(record);
       return record;
     });
   },
 
-  updateProfile(
+  async updateProfile(
     userId: string,
-    patch: { name?: string; phone?: string; defaultAddress?: string; neighborhood?: string }
-  ): PublicUser | null {
+    patch: {
+      name?: string;
+      phone?: string;
+      defaultAddress?: string;
+      neighborhood?: string;
+    }
+  ): Promise<PublicUser | null> {
+    if (isMysqlEnabled()) {
+      const existing = await usersRepo.findById(userId);
+      if (!existing) return null;
+      const updated: UserRecord = {
+        ...existing,
+        name: patch.name ? patch.name.trim() : existing.name,
+        phone: patch.phone ? patch.phone.trim() : existing.phone,
+        defaultAddress:
+          patch.defaultAddress !== undefined
+            ? patch.defaultAddress.trim()
+            : existing.defaultAddress,
+        neighborhood:
+          patch.neighborhood !== undefined
+            ? patch.neighborhood.trim()
+            : existing.neighborhood,
+      };
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `UPDATE users SET name = ?, phone = ?, default_address = ?, neighborhood = ? WHERE id = ?`,
+        [
+          updated.name,
+          updated.phone,
+          updated.defaultAddress ?? null,
+          updated.neighborhood ?? null,
+          userId,
+        ]
+      );
+      return toPublicUser(updated);
+    }
+
     const updated = mutateDatabase((db) => {
       const user = db.users.find((u) => u.id === userId);
       if (!user) return null;
@@ -101,15 +443,28 @@ export const usersRepo = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Lojas & Categorias Internas                                                */
+/* -------------------------------------------------------------------------- */
+
 export const storesRepo = {
   /** Lista apenas lojas APROVADAS pelo administrador (para a vitrine pública). */
-  listApproved(filters?: {
+  async listApproved(filters?: {
     category?: string;
     onlyOpen?: boolean;
     onlyFreeDelivery?: boolean;
     query?: string;
-  }): Store[] {
-    let stores = readDatabase().stores.filter((s) => s.status === "APPROVED");
+  }): Promise<Store[]> {
+    let stores: Store[];
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM stores WHERE status = 'APPROVED'"
+      );
+      stores = rows.map(mapStore);
+    } else {
+      stores = readDatabase().stores.filter((s) => s.status === "APPROVED");
+    }
 
     if (filters?.category && filters.category !== "tudo") {
       stores = stores.filter((s) => s.category === filters.category);
@@ -134,7 +489,24 @@ export const storesRepo = {
   },
 
   /** Lista todas as lojas (incluindo PENDING e REJECTED) — uso exclusivo do `/admin`. */
-  listAllForAdmin(): Array<Store & { ownerName: string; ownerEmail: string }> {
+  async listAllForAdmin(): Promise<
+    Array<Store & { ownerName: string; ownerEmail: string }>
+  > {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT s.*, u.name AS owner_name, u.email AS owner_email
+         FROM stores s
+         LEFT JOIN users u ON u.id = s.owner_id
+         ORDER BY s.created_at DESC`
+      );
+      return rows.map((r) => ({
+        ...mapStore(r),
+        ownerName: r.owner_name ? String(r.owner_name) : "Desconhecido",
+        ownerEmail: r.owner_email ? String(r.owner_email) : "",
+      }));
+    }
+
     const db = readDatabase();
     return db.stores
       .map((store) => {
@@ -148,25 +520,78 @@ export const storesRepo = {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  findBySlug(slug: string): Store | undefined {
+  async findBySlug(slug: string): Promise<Store | undefined> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM stores WHERE slug = ? LIMIT 1",
+        [slug]
+      );
+      return rows[0] ? mapStore(rows[0]) : undefined;
+    }
     return readDatabase().stores.find((s) => s.slug === slug);
   },
 
-  findById(id: string): Store | undefined {
+  async findById(id: string): Promise<Store | undefined> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM stores WHERE id = ? LIMIT 1",
+        [id]
+      );
+      return rows[0] ? mapStore(rows[0]) : undefined;
+    }
     return readDatabase().stores.find((s) => s.id === id);
   },
 
-  findByOwnerId(ownerId: string): Store | undefined {
+  async findByOwnerId(ownerId: string): Promise<Store | undefined> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM stores WHERE owner_id = ? LIMIT 1",
+        [ownerId]
+      );
+      return rows[0] ? mapStore(rows[0]) : undefined;
+    }
     return readDatabase().stores.find((s) => s.ownerId === ownerId);
   },
 
-  listCategories(storeId: string): StoreSectionCategory[] {
+  async listCategories(storeId: string): Promise<StoreSectionCategory[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM store_section_categories WHERE store_id = ? ORDER BY sort_order ASC",
+        [storeId]
+      );
+      return rows.map(mapCategory);
+    }
     return readDatabase()
       .storeCategories.filter((c) => c.storeId === storeId)
       .sort((a, b) => a.sortOrder - b.sortOrder);
   },
 
-  createCategory(storeId: string, name: string): StoreSectionCategory {
+  async createCategory(
+    storeId: string,
+    name: string
+  ): Promise<StoreSectionCategory> {
+    if (isMysqlEnabled()) {
+      const existing = await storesRepo.listCategories(storeId);
+      const item: StoreSectionCategory = {
+        id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+        storeId,
+        name: name.trim(),
+        slug: slugify(name),
+        sortOrder: existing.length + 1,
+      };
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO store_section_categories (id, store_id, name, slug, sort_order)
+         VALUES (?, ?, ?, ?, ?)`,
+        [item.id, item.storeId, item.name, item.slug, item.sortOrder]
+      );
+      return item;
+    }
+
     return mutateDatabase((db) => {
       const existing = db.storeCategories.filter((c) => c.storeId === storeId);
       const item: StoreSectionCategory = {
@@ -181,7 +606,16 @@ export const storesRepo = {
     });
   },
 
-  deleteCategory(storeId: string, categoryId: string): boolean {
+  async deleteCategory(storeId: string, categoryId: string): Promise<boolean> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [res] = await pool.execute(
+        "DELETE FROM store_section_categories WHERE id = ? AND store_id = ?",
+        [categoryId, storeId]
+      );
+      return Number((res as { affectedRows?: number }).affectedRows ?? 0) > 0;
+    }
+
     return mutateDatabase((db) => {
       const before = db.storeCategories.length;
       db.storeCategories = db.storeCategories.filter(
@@ -192,7 +626,7 @@ export const storesRepo = {
   },
 
   /** Cria uma solicitação de loja com status inicial PENDING (aguardando aceite). */
-  createPendingStore(input: {
+  async createPendingStore(input: {
     ownerId: string;
     name: string;
     category: StoreCategorySlug;
@@ -205,67 +639,155 @@ export const storesRepo = {
     acceptsDelivery: boolean;
     acceptsPickup: boolean;
     deliveryFeeCents: number;
-  }): Store {
-    return mutateDatabase((db) => {
-      const baseSlug = slugify(input.name) || "loja-local";
-      const slugExists = db.stores.some((s) => s.slug === baseSlug);
-      const uniqueSlug = slugExists
-        ? `${baseSlug}-${crypto.randomUUID().slice(0, 4)}`
-        : baseSlug;
+  }): Promise<Store> {
+    const baseSlug = slugify(input.name) || "loja-local";
+    const slugExists = Boolean(await storesRepo.findBySlug(baseSlug));
+    const uniqueSlug = slugExists
+      ? `${baseSlug}-${crypto.randomUUID().slice(0, 4)}`
+      : baseSlug;
 
-      const store: Store = {
-        id: `store-${crypto.randomUUID().slice(0, 8)}`,
-        ownerId: input.ownerId,
-        cityId: "city-quatipuru",
-        name: input.name.trim(),
-        slug: uniqueSlug,
-        category: input.category,
-        description: input.description.trim(),
-        shortTagline: `${input.neighborhood} • Comércio local`,
-        address: input.address.trim(),
-        neighborhood: input.neighborhood.trim(),
-        distanceLabel: "No bairro",
-        whatsapp: input.whatsapp.trim(),
-        pixKey: input.pixKey.trim(),
-        isOpen: false, // Só pode abrir depois de aprovada!
-        openingHours: input.openingHours.trim(),
-        deliveryFeeCents: input.deliveryFeeCents,
-        estimatedTimeMin: 20,
-        estimatedTimeMax: 35,
-        acceptsDelivery: input.acceptsDelivery,
-        acceptsPickup: input.acceptsPickup,
-        rating: 5.0,
-        reviewCount: 0,
-        status: "PENDING",
-        bannerTone: "forest",
-        createdAt: new Date().toISOString(),
-      };
+    const store: Store = {
+      id: `store-${crypto.randomUUID().slice(0, 8)}`,
+      ownerId: input.ownerId,
+      cityId: "city-quatipuru",
+      name: input.name.trim(),
+      slug: uniqueSlug,
+      category: input.category,
+      description: input.description.trim(),
+      shortTagline: `${input.neighborhood} • Comércio local`,
+      address: input.address.trim(),
+      neighborhood: input.neighborhood.trim(),
+      distanceLabel: "No bairro",
+      whatsapp: input.whatsapp.trim(),
+      pixKey: input.pixKey.trim(),
+      isOpen: false,
+      openingHours: input.openingHours.trim(),
+      deliveryFeeCents: input.deliveryFeeCents,
+      estimatedTimeMin: 20,
+      estimatedTimeMax: 35,
+      acceptsDelivery: input.acceptsDelivery,
+      acceptsPickup: input.acceptsPickup,
+      rating: 5.0,
+      reviewCount: 0,
+      status: "PENDING",
+      bannerTone: "forest",
+      createdAt: new Date().toISOString(),
+    };
 
-      db.stores.push(store);
+    const defaultCats: StoreSectionCategory[] = [
+      {
+        id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+        storeId: store.id,
+        name: "Destaques",
+        slug: "destaques",
+        sortOrder: 1,
+      },
+      {
+        id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+        storeId: store.id,
+        name: "Produtos Gerais",
+        slug: "produtos-gerais",
+        sortOrder: 2,
+      },
+    ];
 
-      // Cria 2 categorias iniciais para o lojista já começar organizado ao ser aprovado
-      db.storeCategories.push(
-        {
-          id: `cat-${crypto.randomUUID().slice(0, 8)}`,
-          storeId: store.id,
-          name: "Destaques",
-          slug: "destaques",
-          sortOrder: 1,
-        },
-        {
-          id: `cat-${crypto.randomUUID().slice(0, 8)}`,
-          storeId: store.id,
-          name: "Produtos Gerais",
-          slug: "produtos-gerais",
-          sortOrder: 2,
-        }
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO stores (
+          id, owner_id, city_id, name, slug, category, description, short_tagline,
+          address, neighborhood, distance_label, whatsapp, pix_key, is_open,
+          opening_hours, delivery_fee_cents, estimated_time_min, estimated_time_max,
+          accepts_delivery, accepts_pickup, rating, review_count, status,
+          rejection_reason, featured_promo_title, featured_promo_badge,
+          banner_tone, created_at, approved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          store.id,
+          store.ownerId,
+          store.cityId,
+          store.name,
+          store.slug,
+          store.category,
+          store.description,
+          store.shortTagline,
+          store.address,
+          store.neighborhood,
+          store.distanceLabel,
+          store.whatsapp,
+          store.pixKey,
+          0,
+          store.openingHours,
+          store.deliveryFeeCents,
+          store.estimatedTimeMin,
+          store.estimatedTimeMax,
+          store.acceptsDelivery ? 1 : 0,
+          store.acceptsPickup ? 1 : 0,
+          store.rating,
+          store.reviewCount,
+          store.status,
+          null,
+          null,
+          null,
+          store.bannerTone,
+          store.createdAt,
+          null,
+        ]
       );
+      for (const cat of defaultCats) {
+        await pool.execute(
+          `INSERT INTO store_section_categories (id, store_id, name, slug, sort_order)
+           VALUES (?, ?, ?, ?, ?)`,
+          [cat.id, cat.storeId, cat.name, cat.slug, cat.sortOrder]
+        );
+      }
+      return store;
+    }
 
+    return mutateDatabase((db) => {
+      db.stores.push(store);
+      db.storeCategories.push(...defaultCats);
       return store;
     });
   },
 
-  updateSettings(storeId: string, patch: Partial<Store>): Store | null {
+  async updateSettings(
+    storeId: string,
+    patch: Partial<Store>
+  ): Promise<Store | null> {
+    if (isMysqlEnabled()) {
+      const existing = await storesRepo.findById(storeId);
+      if (!existing) return null;
+      const merged: Store = { ...existing, ...patch };
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `UPDATE stores SET
+          name = ?, description = ?, short_tagline = ?, address = ?,
+          neighborhood = ?, whatsapp = ?, pix_key = ?, is_open = ?,
+          opening_hours = ?, delivery_fee_cents = ?, estimated_time_min = ?,
+          estimated_time_max = ?, accepts_delivery = ?, accepts_pickup = ?
+         WHERE id = ?`,
+        [
+          merged.name,
+          merged.description,
+          merged.shortTagline,
+          merged.address,
+          merged.neighborhood,
+          merged.whatsapp,
+          merged.pixKey,
+          merged.isOpen ? 1 : 0,
+          merged.openingHours,
+          merged.deliveryFeeCents,
+          merged.estimatedTimeMin,
+          merged.estimatedTimeMax,
+          merged.acceptsDelivery ? 1 : 0,
+          merged.acceptsPickup ? 1 : 0,
+          storeId,
+        ]
+      );
+      return merged;
+    }
+
     return mutateDatabase((db) => {
       const store = db.stores.find((s) => s.id === storeId);
       if (!store) return null;
@@ -275,11 +797,35 @@ export const storesRepo = {
   },
 
   /** Ação exclusiva do Administrador: aprova ou recusa um comércio. */
-  setApprovalStatus(
+  async setApprovalStatus(
     storeId: string,
     status: "APPROVED" | "REJECTED",
     rejectionReason?: string
-  ): Store | null {
+  ): Promise<Store | null> {
+    if (isMysqlEnabled()) {
+      const existing = await storesRepo.findById(storeId);
+      if (!existing) return null;
+      const approvedAt =
+        status === "APPROVED" ? new Date().toISOString() : existing.approvedAt;
+      const isOpen = status === "APPROVED";
+      const reason =
+        status === "APPROVED"
+          ? undefined
+          : rejectionReason?.trim() || "Solicitação recusada pela coordenação.";
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `UPDATE stores SET status = ?, approved_at = ?, is_open = ?, rejection_reason = ? WHERE id = ?`,
+        [status, approvedAt ?? null, isOpen ? 1 : 0, reason ?? null, storeId]
+      );
+      return {
+        ...existing,
+        status,
+        approvedAt,
+        isOpen,
+        rejectionReason: reason,
+      };
+    }
+
     return mutateDatabase((db) => {
       const store = db.stores.find((s) => s.id === storeId);
       if (!store) return null;
@@ -298,15 +844,389 @@ export const storesRepo = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Catálogo Mestre Comunitário (Compartilhado entre Lojistas)                 */
+/* -------------------------------------------------------------------------- */
+
+export const catalogRepo = {
+  async findByEan(ean: string): Promise<CatalogProduct | undefined> {
+    const clean = ean.replace(/\D/g, "");
+    if (!clean) return undefined;
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM catalog_products WHERE ean = ? LIMIT 1",
+        [clean]
+      );
+      return rows[0] ? mapCatalogProduct(rows[0]) : undefined;
+    }
+
+    return readDatabase().catalogProducts.find((c) => c.ean === clean);
+  },
+
+  async search(query: string, limit = 8): Promise<CatalogProduct[]> {
+    const q = normalizeCatalogName(query);
+    const digits = query.replace(/\D/g, "");
+    if (!q && digits.length < 3) return [];
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const likeName = `%${q}%`;
+      const likeRaw = `%${query.trim().toLowerCase()}%`;
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM catalog_products
+         WHERE normalized_name LIKE ?
+            OR LOWER(brand_origin) LIKE ?
+            OR (? <> '' AND ean LIKE ?)
+         ORDER BY usage_count DESC, updated_at DESC
+         LIMIT ?`,
+        [likeName, likeRaw, digits, `%${digits}%`, limit]
+      );
+      return rows.map(mapCatalogProduct);
+    }
+
+    return readDatabase()
+      .catalogProducts.filter(
+        (c) =>
+          (q && c.normalizedName.includes(q)) ||
+          c.brandOrigin.toLowerCase().includes(query.trim().toLowerCase()) ||
+          (digits.length >= 3 && c.ean?.includes(digits))
+      )
+      .sort(
+        (a, b) =>
+          b.usageCount - a.usageCount || b.updatedAt.localeCompare(a.updatedAt)
+      )
+      .slice(0, limit);
+  },
+
+  /**
+   * Salva ou enriquece um produto no Catálogo Mestre Comunitário sempre que um
+   * lojista cria ou edita um item. Assim o próximo lojista já encontra foto,
+   * nome, marca, descrição e faixa de preço automaticamente!
+   */
+  async upsertFromProduct(input: {
+    ean?: string;
+    name: string;
+    brandOrigin: string;
+    description: string;
+    imageUrl: string;
+    unitType: ProductUnitType;
+    unitLabel: string;
+    priceCents: number;
+  }): Promise<CatalogProduct> {
+    const cleanEan = input.ean?.replace(/\D/g, "") || undefined;
+    const normalizedName = normalizeCatalogName(input.name);
+    const now = new Date().toISOString();
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      let existing: CatalogProduct | undefined;
+
+      if (cleanEan) {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          "SELECT * FROM catalog_products WHERE ean = ? LIMIT 1",
+          [cleanEan]
+        );
+        if (rows[0]) existing = mapCatalogProduct(rows[0]);
+      }
+      if (!existing && normalizedName) {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          "SELECT * FROM catalog_products WHERE normalized_name = ? LIMIT 1",
+          [normalizedName]
+        );
+        if (rows[0]) existing = mapCatalogProduct(rows[0]);
+      }
+
+      if (existing) {
+        const bestImage =
+          input.imageUrl && input.imageUrl !== "/brand/product-fallback.svg"
+            ? input.imageUrl
+            : existing.imageUrl;
+        const bestDesc =
+          input.description.trim().length > existing.description.length
+            ? input.description.trim()
+            : existing.description;
+        const minPrice =
+          existing.minPriceCents > 0
+            ? Math.min(existing.minPriceCents, input.priceCents)
+            : input.priceCents;
+        const maxPrice = Math.max(existing.maxPriceCents, input.priceCents);
+        const nextCount = existing.usageCount + 1;
+        const mergedEan = existing.ean || cleanEan || null;
+
+        await pool.execute(
+          `UPDATE catalog_products SET
+            ean = ?, brand_origin = ?, description = ?, image_url = ?,
+            last_price_cents = ?, min_price_cents = ?, max_price_cents = ?,
+            usage_count = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            mergedEan,
+            input.brandOrigin || existing.brandOrigin,
+            bestDesc,
+            bestImage,
+            input.priceCents,
+            minPrice,
+            maxPrice,
+            nextCount,
+            now,
+            existing.id,
+          ]
+        );
+
+        return {
+          ...existing,
+          ean: mergedEan ?? undefined,
+          brandOrigin: input.brandOrigin || existing.brandOrigin,
+          description: bestDesc,
+          imageUrl: bestImage,
+          lastPriceCents: input.priceCents,
+          minPriceCents: minPrice,
+          maxPriceCents: maxPrice,
+          usageCount: nextCount,
+          updatedAt: now,
+        };
+      }
+
+      const created: CatalogProduct = {
+        id: `catprod-${crypto.randomUUID().slice(0, 8)}`,
+        ean: cleanEan,
+        normalizedName,
+        name: input.name.trim(),
+        brandOrigin: input.brandOrigin.trim(),
+        description: input.description.trim(),
+        imageUrl: input.imageUrl,
+        unitType: input.unitType,
+        unitLabel: input.unitLabel.trim(),
+        lastPriceCents: input.priceCents,
+        minPriceCents: input.priceCents,
+        maxPriceCents: input.priceCents,
+        usageCount: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      await pool.execute(
+        `INSERT INTO catalog_products (
+          id, ean, normalized_name, name, brand_origin, description, image_url,
+          unit_type, unit_label, last_price_cents, min_price_cents, max_price_cents,
+          usage_count, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          created.id,
+          created.ean ?? null,
+          created.normalizedName,
+          created.name,
+          created.brandOrigin,
+          created.description,
+          created.imageUrl,
+          created.unitType,
+          created.unitLabel,
+          created.lastPriceCents,
+          created.minPriceCents,
+          created.maxPriceCents,
+          created.usageCount,
+          created.createdAt,
+          created.updatedAt,
+        ]
+      );
+      return created;
+    }
+
+    return mutateDatabase((db) => {
+      const existing = db.catalogProducts.find(
+        (c) =>
+          (cleanEan && c.ean === cleanEan) ||
+          (normalizedName && c.normalizedName === normalizedName)
+      );
+      if (existing) {
+        existing.usageCount += 1;
+        existing.lastPriceCents = input.priceCents;
+        existing.minPriceCents =
+          existing.minPriceCents > 0
+            ? Math.min(existing.minPriceCents, input.priceCents)
+            : input.priceCents;
+        existing.maxPriceCents = Math.max(
+          existing.maxPriceCents,
+          input.priceCents
+        );
+        if (!existing.ean && cleanEan) existing.ean = cleanEan;
+        if (
+          input.imageUrl &&
+          input.imageUrl !== "/brand/product-fallback.svg"
+        ) {
+          existing.imageUrl = input.imageUrl;
+        }
+        if (input.description.trim().length > existing.description.length) {
+          existing.description = input.description.trim();
+        }
+        existing.updatedAt = now;
+        return existing;
+      }
+
+      const created: CatalogProduct = {
+        id: `catprod-${crypto.randomUUID().slice(0, 8)}`,
+        ean: cleanEan,
+        normalizedName,
+        name: input.name.trim(),
+        brandOrigin: input.brandOrigin.trim(),
+        description: input.description.trim(),
+        imageUrl: input.imageUrl,
+        unitType: input.unitType,
+        unitLabel: input.unitLabel.trim(),
+        lastPriceCents: input.priceCents,
+        minPriceCents: input.priceCents,
+        maxPriceCents: input.priceCents,
+        usageCount: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      db.catalogProducts.unshift(created);
+      return created;
+    });
+  },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Armazenamento de Fotos Comprimidas (Banco MySQL / Local)                   */
+/* -------------------------------------------------------------------------- */
+
+export const mediaRepo = {
+  async save(input: {
+    mimeType: string;
+    buffer: Buffer;
+    uploadedByStoreId?: string;
+  }): Promise<{ id: string; url: string; sizeBytes: number }> {
+    const id = `img-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const now = new Date().toISOString();
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO media_assets (id, mime_type, data, size_bytes, uploaded_by_store_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          input.mimeType,
+          input.buffer,
+          input.buffer.length,
+          input.uploadedByStoreId ?? null,
+          now,
+        ]
+      );
+    } else {
+      writeLocalMediaAsset(id, input.mimeType, input.buffer);
+    }
+
+    return {
+      id,
+      url: `/api/media/${id}`,
+      sizeBytes: input.buffer.length,
+    };
+  },
+
+  async getById(
+    id: string
+  ): Promise<{ mimeType: string; buffer: Buffer } | null> {
+    const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!safeId) return null;
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT mime_type, data FROM media_assets WHERE id = ? LIMIT 1",
+        [safeId]
+      );
+      if (!rows[0]) return null;
+      const rawData = rows[0].data;
+      const buffer = Buffer.isBuffer(rawData)
+        ? rawData
+        : Buffer.from(rawData as Uint8Array);
+      return {
+        mimeType: String(rows[0].mime_type || "image/webp"),
+        buffer,
+      };
+    }
+
+    return readLocalMediaAsset(safeId);
+  },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Produtos das Lojas                                                         */
+/* -------------------------------------------------------------------------- */
+
 export const productsRepo = {
   /** Lista produtos ativos pertencentes apenas a lojas APROVADAS. */
-  listPublic(filters?: {
+  async listPublic(filters?: {
     storeId?: string;
     categorySlug?: string;
     sectionSlug?: string;
     query?: string;
     featuredOnly?: boolean;
-  }): Array<Product & { storeName: string; storeSlug: string; storeCategory: StoreCategorySlug }> {
+  }): Promise<
+    Array<
+      Product & {
+        storeName: string;
+        storeSlug: string;
+        storeCategory: StoreCategorySlug;
+      }
+    >
+  > {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT p.*, s.name AS store_name, s.slug AS store_slug, s.category AS store_category,
+                c.slug AS section_slug
+         FROM products p
+         INNER JOIN stores s ON s.id = p.store_id AND s.status = 'APPROVED'
+         LEFT JOIN store_section_categories c ON c.id = p.store_category_id
+         WHERE p.is_active = 1
+         ORDER BY p.created_at DESC`
+      );
+
+      let list = rows.map((r) => ({
+        ...mapProduct(r),
+        storeName: String(r.store_name),
+        storeSlug: String(r.store_slug),
+        storeCategory: r.store_category as StoreCategorySlug,
+        _sectionSlug: r.section_slug ? String(r.section_slug) : "",
+      }));
+
+      if (filters?.storeId) {
+        list = list.filter((p) => p.storeId === filters.storeId);
+      }
+      if (filters?.featuredOnly) {
+        list = list.filter((p) => p.isFeatured);
+      }
+      if (filters?.categorySlug && filters.categorySlug !== "tudo") {
+        list = list.filter(
+          (p) =>
+            p.storeCategory === filters.categorySlug ||
+            slugify(p.categoryName).includes(filters.categorySlug!)
+        );
+      }
+      if (filters?.sectionSlug) {
+        list = list.filter((p) => p._sectionSlug === filters.sectionSlug);
+      }
+      if (filters?.query?.trim()) {
+        const q = filters.query.trim().toLowerCase();
+        list = list.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.brandOrigin.toLowerCase().includes(q) ||
+            p.categoryName.toLowerCase().includes(q) ||
+            (p.ean && p.ean.includes(q))
+        );
+      }
+
+      return list.map(({ _sectionSlug: _unused, ...rest }) => {
+        void _unused;
+        return rest;
+      });
+    }
+
     const db = readDatabase();
     const approvedStores = new Map(
       db.stores.filter((s) => s.status === "APPROVED").map((s) => [s.id, s])
@@ -359,63 +1279,211 @@ export const productsRepo = {
     });
   },
 
-  listByStoreForMerchant(storeId: string): Product[] {
+  async listByStoreForMerchant(storeId: string): Promise<Product[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM products WHERE store_id = ? ORDER BY created_at DESC",
+        [storeId]
+      );
+      return rows.map(mapProduct);
+    }
     return readDatabase()
       .products.filter((p) => p.storeId === storeId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  findById(id: string): Product | undefined {
+  async findById(id: string): Promise<Product | undefined> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM products WHERE id = ? LIMIT 1",
+        [id]
+      );
+      return rows[0] ? mapProduct(rows[0]) : undefined;
+    }
     return readDatabase().products.find((p) => p.id === id);
   },
 
-  findByEan(ean: string): Product | undefined {
+  async findByEan(ean: string): Promise<Product | undefined> {
     const clean = ean.replace(/\D/g, "");
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM products WHERE ean = ? LIMIT 1",
+        [clean]
+      );
+      return rows[0] ? mapProduct(rows[0]) : undefined;
+    }
     return readDatabase().products.find((p) => p.ean === clean);
   },
 
-  create(
+  async create(
     storeId: string,
     input: Omit<Product, "id" | "storeId" | "categoryName" | "createdAt">
-  ): Product {
-    return mutateDatabase((db) => {
-      const cat = db.storeCategories.find(
-        (c) => c.id === input.storeCategoryId && c.storeId === storeId
+  ): Promise<Product> {
+    const categories = await storesRepo.listCategories(storeId);
+    const cat = categories.find((c) => c.id === input.storeCategoryId);
+    const product: Product = {
+      ...input,
+      id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+      storeId,
+      categoryName: cat?.name ?? "Geral",
+      createdAt: new Date().toISOString(),
+    };
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO products (
+          id, store_id, store_category_id, category_name, ean, name, brand_origin,
+          description, image_url, unit_type, unit_label, price_cents, promo_price_cents,
+          stock, low_stock_alert, is_community_seal, community_producer, highlight_badge,
+          is_featured, is_active, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          product.id,
+          product.storeId,
+          product.storeCategoryId,
+          product.categoryName,
+          product.ean ?? null,
+          product.name,
+          product.brandOrigin,
+          product.description,
+          product.imageUrl,
+          product.unitType,
+          product.unitLabel,
+          product.priceCents,
+          product.promoPriceCents ?? null,
+          product.stock,
+          product.lowStockAlert,
+          product.isCommunitySeal ? 1 : 0,
+          product.communityProducer ?? null,
+          product.highlightBadge ?? null,
+          product.isFeatured ? 1 : 0,
+          product.isActive ? 1 : 0,
+          product.createdAt,
+        ]
       );
-      const product: Product = {
-        ...input,
-        id: `prod-${crypto.randomUUID().slice(0, 8)}`,
-        storeId,
-        categoryName: cat?.name ?? "Geral",
-        createdAt: new Date().toISOString(),
-      };
-      db.products.unshift(product);
-      return product;
+    } else {
+      mutateDatabase((db) => {
+        db.products.unshift(product);
+      });
+    }
+
+    // Alimenta automaticamente o Catálogo Mestre Comunitário para outros lojistas
+    await catalogRepo.upsertFromProduct({
+      ean: product.ean,
+      name: product.name,
+      brandOrigin: product.brandOrigin,
+      description: product.description,
+      imageUrl: product.imageUrl,
+      unitType: product.unitType,
+      unitLabel: product.unitLabel,
+      priceCents: product.priceCents,
     });
+
+    return product;
   },
 
-  update(
+  async update(
     storeId: string,
     productId: string,
     patch: Partial<Product>
-  ): Product | null {
-    return mutateDatabase((db) => {
-      const product = db.products.find(
-        (p) => p.id === productId && p.storeId === storeId
-      );
-      if (!product) return null;
+  ): Promise<Product | null> {
+    let updated: Product | null = null;
+
+    if (isMysqlEnabled()) {
+      const existing = await productsRepo.findById(productId);
+      if (!existing || existing.storeId !== storeId) return null;
+
+      let categoryName = existing.categoryName;
       if (patch.storeCategoryId) {
-        const cat = db.storeCategories.find(
-          (c) => c.id === patch.storeCategoryId && c.storeId === storeId
-        );
-        if (cat) product.categoryName = cat.name;
+        const categories = await storesRepo.listCategories(storeId);
+        const cat = categories.find((c) => c.id === patch.storeCategoryId);
+        if (cat) categoryName = cat.name;
       }
-      Object.assign(product, patch);
-      return product;
-    });
+
+      updated = {
+        ...existing,
+        ...patch,
+        categoryName,
+      };
+
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `UPDATE products SET
+          store_category_id = ?, category_name = ?, ean = ?, name = ?, brand_origin = ?,
+          description = ?, image_url = ?, unit_type = ?, unit_label = ?, price_cents = ?,
+          promo_price_cents = ?, stock = ?, low_stock_alert = ?, is_community_seal = ?,
+          community_producer = ?, highlight_badge = ?, is_featured = ?, is_active = ?
+         WHERE id = ? AND store_id = ?`,
+        [
+          updated.storeCategoryId,
+          updated.categoryName,
+          updated.ean ?? null,
+          updated.name,
+          updated.brandOrigin,
+          updated.description,
+          updated.imageUrl,
+          updated.unitType,
+          updated.unitLabel,
+          updated.priceCents,
+          updated.promoPriceCents ?? null,
+          updated.stock,
+          updated.lowStockAlert,
+          updated.isCommunitySeal ? 1 : 0,
+          updated.communityProducer ?? null,
+          updated.highlightBadge ?? null,
+          updated.isFeatured ? 1 : 0,
+          updated.isActive ? 1 : 0,
+          productId,
+          storeId,
+        ]
+      );
+    } else {
+      updated = mutateDatabase((db) => {
+        const product = db.products.find(
+          (p) => p.id === productId && p.storeId === storeId
+        );
+        if (!product) return null;
+        if (patch.storeCategoryId) {
+          const cat = db.storeCategories.find(
+            (c) => c.id === patch.storeCategoryId && c.storeId === storeId
+          );
+          if (cat) product.categoryName = cat.name;
+        }
+        Object.assign(product, patch);
+        return product;
+      });
+    }
+
+    if (updated) {
+      await catalogRepo.upsertFromProduct({
+        ean: updated.ean,
+        name: updated.name,
+        brandOrigin: updated.brandOrigin,
+        description: updated.description,
+        imageUrl: updated.imageUrl,
+        unitType: updated.unitType,
+        unitLabel: updated.unitLabel,
+        priceCents: updated.priceCents,
+      });
+    }
+
+    return updated;
   },
 
-  remove(storeId: string, productId: string): boolean {
+  async remove(storeId: string, productId: string): Promise<boolean> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [res] = await pool.execute(
+        "DELETE FROM products WHERE id = ? AND store_id = ?",
+        [productId, storeId]
+      );
+      return Number((res as { affectedRows?: number }).affectedRows ?? 0) > 0;
+    }
+
     return mutateDatabase((db) => {
       const before = db.products.length;
       db.products = db.products.filter(
@@ -426,30 +1494,83 @@ export const productsRepo = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Entregadores                                                               */
+/* -------------------------------------------------------------------------- */
+
 export const couriersRepo = {
-  listByStore(storeId: string): Courier[] {
+  async listByStore(storeId: string): Promise<Courier[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM couriers WHERE store_id = ?",
+        [storeId]
+      );
+      return rows.map(mapCourier);
+    }
     return readDatabase().couriers.filter((c) => c.storeId === storeId);
   },
-  create(
+
+  async create(
     storeId: string,
     input: { name: string; phone: string; vehicle: "BIKE" | "MOTO" }
-  ): Courier {
+  ): Promise<Courier> {
+    const courier: Courier = {
+      id: `courier-${crypto.randomUUID().slice(0, 8)}`,
+      storeId,
+      name: input.name.trim(),
+      phone: input.phone.trim(),
+      vehicle: input.vehicle,
+      completedCount: 0,
+      rating: 5.0,
+      isActive: true,
+    };
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO couriers (id, store_id, name, phone, vehicle, completed_count, rating, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          courier.id,
+          courier.storeId,
+          courier.name,
+          courier.phone,
+          courier.vehicle,
+          0,
+          5.0,
+          1,
+        ]
+      );
+      return courier;
+    }
+
     return mutateDatabase((db) => {
-      const courier: Courier = {
-        id: `courier-${crypto.randomUUID().slice(0, 8)}`,
-        storeId,
-        name: input.name.trim(),
-        phone: input.phone.trim(),
-        vehicle: input.vehicle,
-        completedCount: 0,
-        rating: 5.0,
-        isActive: true,
-      };
       db.couriers.push(courier);
       return courier;
     });
   },
-  toggleActive(storeId: string, courierId: string): Courier | null {
+
+  async toggleActive(
+    storeId: string,
+    courierId: string
+  ): Promise<Courier | null> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM couriers WHERE id = ? AND store_id = ? LIMIT 1",
+        [courierId, storeId]
+      );
+      if (!rows[0]) return null;
+      const courier = mapCourier(rows[0]);
+      courier.isActive = !courier.isActive;
+      await pool.execute(
+        "UPDATE couriers SET is_active = ? WHERE id = ? AND store_id = ?",
+        [courier.isActive ? 1 : 0, courierId, storeId]
+      );
+      return courier;
+    }
+
     return mutateDatabase((db) => {
       const c = db.couriers.find(
         (item) => item.id === courierId && item.storeId === storeId
@@ -461,26 +1582,78 @@ export const couriersRepo = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Cupons                                                                     */
+/* -------------------------------------------------------------------------- */
+
 export const couponsRepo = {
-  listByStore(storeId: string): Coupon[] {
+  async listByStore(storeId: string): Promise<Coupon[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM coupons WHERE store_id = ?",
+        [storeId]
+      );
+      return rows.map(mapCoupon);
+    }
     return readDatabase().coupons.filter((c) => c.storeId === storeId);
   },
-  create(
+
+  async create(
     storeId: string,
     input: Omit<Coupon, "id" | "storeId" | "isActive">
-  ): Coupon {
+  ): Promise<Coupon> {
+    const coupon: Coupon = {
+      ...input,
+      id: `coupon-${crypto.randomUUID().slice(0, 8)}`,
+      storeId,
+      isActive: true,
+    };
+
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO coupons (id, store_id, code, description, discount_percent, min_order_cents, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          coupon.id,
+          coupon.storeId,
+          coupon.code,
+          coupon.description,
+          coupon.discountPercent,
+          coupon.minOrderCents,
+          1,
+        ]
+      );
+      return coupon;
+    }
+
     return mutateDatabase((db) => {
-      const coupon: Coupon = {
-        ...input,
-        id: `coupon-${crypto.randomUUID().slice(0, 8)}`,
-        storeId,
-        isActive: true,
-      };
       db.coupons.push(coupon);
       return coupon;
     });
   },
-  toggleActive(storeId: string, couponId: string): Coupon | null {
+
+  async toggleActive(
+    storeId: string,
+    couponId: string
+  ): Promise<Coupon | null> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM coupons WHERE id = ? AND store_id = ? LIMIT 1",
+        [couponId, storeId]
+      );
+      if (!rows[0]) return null;
+      const coupon = mapCoupon(rows[0]);
+      coupon.isActive = !coupon.isActive;
+      await pool.execute(
+        "UPDATE coupons SET is_active = ? WHERE id = ? AND store_id = ?",
+        [coupon.isActive ? 1 : 0, couponId, storeId]
+      );
+      return coupon;
+    }
+
     return mutateDatabase((db) => {
       const c = db.coupons.find(
         (item) => item.id === couponId && item.storeId === storeId
@@ -492,33 +1665,96 @@ export const couponsRepo = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Pedidos                                                                    */
+/* -------------------------------------------------------------------------- */
+
 export const ordersRepo = {
-  findByCode(code: string): Order | undefined {
+  async findByCode(code: string): Promise<Order | undefined> {
     const clean = code.replace(/^#/, "").trim();
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM orders WHERE code = ? OR code = ? OR id = ? LIMIT 1",
+        [`#${clean}`, clean, code]
+      );
+      if (!rows[0]) return undefined;
+      const attached = await attachOrderItems([rows[0]]);
+      return attached[0];
+    }
+
     return readDatabase().orders.find(
       (o) => o.code.replace(/^#/, "") === clean || o.id === code
     );
   },
 
-  findById(id: string): Order | undefined {
+  async findById(id: string): Promise<Order | undefined> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM orders WHERE id = ? LIMIT 1",
+        [id]
+      );
+      if (!rows[0]) return undefined;
+      const attached = await attachOrderItems([rows[0]]);
+      return attached[0];
+    }
     return readDatabase().orders.find((o) => o.id === id);
   },
 
-  listByStore(storeId: string): Order[] {
+  async listByStore(storeId: string): Promise<Order[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM orders WHERE store_id = ? ORDER BY created_at DESC",
+        [storeId]
+      );
+      return attachOrderItems(rows);
+    }
+
     return readDatabase()
       .orders.filter((o) => o.storeId === storeId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  listByCustomer(customerId?: string, codes?: string[]): Order[] {
-    const cleanCodes = new Set(
-      (codes ?? []).map((c) => c.replace(/^#/, "").trim())
-    );
+  async listByCustomer(
+    customerId?: string,
+    codes?: string[]
+  ): Promise<Order[]> {
+    const cleanCodes = (codes ?? [])
+      .map((c) => c.replace(/^#/, "").trim())
+      .filter(Boolean);
+
+    if (isMysqlEnabled()) {
+      if (!customerId && cleanCodes.length === 0) return [];
+      const pool = await ensureMysqlReady();
+      const conditions: string[] = [];
+      const params: unknown[] = [];
+
+      if (customerId) {
+        conditions.push("customer_id = ?");
+        params.push(customerId);
+      }
+      if (cleanCodes.length > 0) {
+        const hashCodes = cleanCodes.map((c) => `#${c}`);
+        const placeholders = hashCodes.map(() => "?").join(",");
+        conditions.push(`code IN (${placeholders})`);
+        params.push(...hashCodes);
+      }
+
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM orders WHERE ${conditions.join(" OR ")} ORDER BY created_at DESC`,
+        params
+      );
+      return attachOrderItems(rows);
+    }
+
+    const codeSet = new Set(cleanCodes);
     return readDatabase()
       .orders.filter(
         (o) =>
           (customerId && o.customerId === customerId) ||
-          cleanCodes.has(o.code.replace(/^#/, ""))
+          codeSet.has(o.code.replace(/^#/, ""))
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
@@ -527,7 +1763,7 @@ export const ordersRepo = {
    * Cria um pedido recalculando TODOS os valores exclusivamente no servidor.
    * Isso impede que alguém altere o preço no navegador (segurança real!).
    */
-  createOrder(input: {
+  async createOrder(input: {
     storeId: string;
     customerId?: string;
     items: Array<{ productId: string; quantity: number }>;
@@ -541,7 +1777,214 @@ export const ordersRepo = {
     customerPhone: string;
     customerEmail?: string;
     couponCode?: string;
-  }): { order?: Order; error?: string } {
+  }): Promise<{ order?: Order; error?: string }> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+
+        const [storeRows] = await conn.query<RowDataPacket[]>(
+          "SELECT * FROM stores WHERE id = ? AND status = 'APPROVED' LIMIT 1",
+          [input.storeId]
+        );
+        if (!storeRows[0]) {
+          await conn.rollback();
+          return { error: "Loja não encontrada ou ainda não aprovada." };
+        }
+        const store = mapStore(storeRows[0]);
+
+        if (!store.isOpen) {
+          await conn.rollback();
+          return {
+            error: `${store.name} está fechada para novos pedidos no momento.`,
+          };
+        }
+        if (input.fulfillmentType === "DELIVERY" && !store.acceptsDelivery) {
+          await conn.rollback();
+          return { error: "Esta loja opera apenas com retirada no balcão." };
+        }
+
+        const orderItems: OrderItem[] = [];
+        let subtotalCents = 0;
+
+        for (const reqItem of input.items) {
+          const [prodRows] = await conn.query<RowDataPacket[]>(
+            "SELECT * FROM products WHERE id = ? AND store_id = ? AND is_active = 1 LIMIT 1",
+            [reqItem.productId, store.id]
+          );
+          if (!prodRows[0]) {
+            await conn.rollback();
+            return {
+              error:
+                "Um dos itens da sacola não está mais disponível nesta loja.",
+            };
+          }
+          const product = mapProduct(prodRows[0]);
+          const unitPriceCents = getEffectivePriceCents(product);
+          subtotalCents += unitPriceCents * reqItem.quantity;
+
+          const newStock = Math.max(0, product.stock - reqItem.quantity);
+          await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
+            newStock,
+            product.id,
+          ]);
+
+          orderItems.push({
+            id: `oi-${crypto.randomUUID().slice(0, 8)}`,
+            productId: product.id,
+            productName: product.name,
+            unitLabel: product.unitLabel.split("•")[0].trim(),
+            imageUrl: product.imageUrl,
+            quantity: reqItem.quantity,
+            unitPriceCents,
+            checked: false,
+          });
+        }
+
+        let discountCents = 0;
+        let appliedCoupon: string | undefined;
+        if (input.couponCode?.trim()) {
+          const code = input.couponCode.trim().toUpperCase();
+          const [couponRows] = await conn.query<RowDataPacket[]>(
+            "SELECT * FROM coupons WHERE store_id = ? AND code = ? AND is_active = 1 LIMIT 1",
+            [store.id, code]
+          );
+          if (couponRows[0]) {
+            const coupon = mapCoupon(couponRows[0]);
+            if (subtotalCents >= coupon.minOrderCents) {
+              discountCents = Math.round(
+                (subtotalCents * coupon.discountPercent) / 100
+              );
+              appliedCoupon = coupon.code;
+            }
+          }
+        }
+
+        const deliveryFeeCents =
+          input.fulfillmentType === "DELIVERY" ? store.deliveryFeeCents : 0;
+        const totalCents = Math.max(
+          0,
+          subtotalCents - discountCents + deliveryFeeCents
+        );
+
+        if (
+          input.paymentMethod === "CASH" &&
+          input.changeForCents &&
+          input.changeForCents > 0 &&
+          input.changeForCents < totalCents
+        ) {
+          await conn.rollback();
+          return {
+            error:
+              "O valor informado para troco precisa ser maior ou igual ao total do pedido.",
+          };
+        }
+
+        const [metaRows] = await conn.query<RowDataPacket[]>(
+          "SELECT meta_value FROM app_meta WHERE meta_key = 'next_order_number' FOR UPDATE"
+        );
+        const codeNumber = Number(metaRows[0]?.meta_value ?? 1088);
+        await conn.execute(
+          `INSERT INTO app_meta (meta_key, meta_value) VALUES ('next_order_number', ?)
+           ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value)`,
+          [String(codeNumber + 1)]
+        );
+
+        const order: Order = {
+          id: `order-${codeNumber}`,
+          code: `#${codeNumber}`,
+          storeId: store.id,
+          storeName: store.name,
+          storeWhatsapp: store.whatsapp,
+          storePixKey: store.pixKey,
+          customerId: input.customerId,
+          customerName: input.customerName.trim(),
+          customerPhone: input.customerPhone.trim(),
+          customerEmail: input.customerEmail?.trim() || undefined,
+          fulfillmentType: input.fulfillmentType,
+          deliveryAddress: input.deliveryAddress?.trim(),
+          deliveryNeighborhood: input.deliveryNeighborhood?.trim(),
+          deliveryReference: input.deliveryReference?.trim(),
+          paymentMethod: input.paymentMethod,
+          changeForCents:
+            input.paymentMethod === "CASH" ? input.changeForCents : undefined,
+          subtotalCents,
+          deliveryFeeCents,
+          discountCents,
+          couponCode: appliedCoupon,
+          totalCents,
+          status: "RECEIVED",
+          items: orderItems,
+          createdAt: new Date().toISOString(),
+        };
+
+        await conn.execute(
+          `INSERT INTO orders (
+            id, code, store_id, store_name, store_whatsapp, store_pix_key,
+            customer_id, customer_name, customer_phone, customer_email,
+            fulfillment_type, delivery_address, delivery_neighborhood,
+            delivery_reference, payment_method, change_for_cents, subtotal_cents,
+            delivery_fee_cents, discount_cents, coupon_code, total_cents, status,
+            created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            order.id,
+            order.code,
+            order.storeId,
+            order.storeName,
+            order.storeWhatsapp,
+            order.storePixKey,
+            order.customerId ?? null,
+            order.customerName,
+            order.customerPhone,
+            order.customerEmail ?? null,
+            order.fulfillmentType,
+            order.deliveryAddress ?? null,
+            order.deliveryNeighborhood ?? null,
+            order.deliveryReference ?? null,
+            order.paymentMethod,
+            order.changeForCents ?? null,
+            order.subtotalCents,
+            order.deliveryFeeCents,
+            order.discountCents,
+            order.couponCode ?? null,
+            order.totalCents,
+            order.status,
+            order.createdAt,
+          ]
+        );
+
+        for (const item of orderItems) {
+          await conn.execute(
+            `INSERT INTO order_items (
+              id, order_id, product_id, product_name, unit_label, image_url,
+              quantity, unit_price_cents, checked
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              item.id,
+              order.id,
+              item.productId,
+              item.productName,
+              item.unitLabel,
+              item.imageUrl,
+              item.quantity,
+              item.unitPriceCents,
+              0,
+            ]
+          );
+        }
+
+        await conn.commit();
+        return { order };
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+    }
+
     return mutateDatabase((db) => {
       const store = db.stores.find(
         (s) => s.id === input.storeId && s.status === "APPROVED"
@@ -550,7 +1993,9 @@ export const ordersRepo = {
         return { error: "Loja não encontrada ou ainda não aprovada." };
       }
       if (!store.isOpen) {
-        return { error: `${store.name} está fechada para novos pedidos no momento.` };
+        return {
+          error: `${store.name} está fechada para novos pedidos no momento.`,
+        };
       }
 
       if (input.fulfillmentType === "DELIVERY" && !store.acceptsDelivery) {
@@ -569,14 +2014,13 @@ export const ordersRepo = {
         );
         if (!product) {
           return {
-            error: "Um dos itens da sacola não está mais disponível nesta loja.",
+            error:
+              "Um dos itens da sacola não está mais disponível nesta loja.",
           };
         }
 
         const unitPriceCents = getEffectivePriceCents(product);
         subtotalCents += unitPriceCents * reqItem.quantity;
-
-        // Deduz estoque suavemente sem deixar negativo
         product.stock = Math.max(0, product.stock - reqItem.quantity);
 
         orderItems.push({
@@ -591,7 +2035,6 @@ export const ordersRepo = {
         });
       }
 
-      // Validação de cupom no servidor (se enviado)
       let discountCents = 0;
       let appliedCoupon: string | undefined;
       if (input.couponCode?.trim()) {
@@ -621,7 +2064,8 @@ export const ordersRepo = {
         input.changeForCents < totalCents
       ) {
         return {
-          error: "O valor informado para troco precisa ser maior ou igual ao total do pedido.",
+          error:
+            "O valor informado para troco precisa ser maior ou igual ao total do pedido.",
         };
       }
 
@@ -660,7 +2104,7 @@ export const ordersRepo = {
   },
 
   /** Atualiza o checkbox de separação de um item ou avança o status do pedido (RF07). */
-  updateByMerchant(
+  async updateByMerchant(
     storeId: string,
     orderId: string,
     patch: {
@@ -668,7 +2112,98 @@ export const ordersRepo = {
       courierId?: string;
       toggleItemId?: string;
     }
-  ): Order | null {
+  ): Promise<Order | null> {
+    if (isMysqlEnabled()) {
+      const order = await ordersRepo.findById(orderId);
+      if (!order || order.storeId !== storeId) return null;
+
+      const pool = await ensureMysqlReady();
+
+      if (patch.toggleItemId) {
+        const item = order.items.find((i) => i.id === patch.toggleItemId);
+        if (item) {
+          item.checked = !item.checked;
+          await pool.execute(
+            "UPDATE order_items SET checked = ? WHERE id = ? AND order_id = ?",
+            [item.checked ? 1 : 0, item.id, order.id]
+          );
+        }
+      }
+
+      if (patch.courierId) {
+        const couriers = await couriersRepo.listByStore(storeId);
+        const courier = couriers.find((c) => c.id === patch.courierId);
+        if (courier) {
+          order.courierId = courier.id;
+          order.courierName = courier.name;
+          order.courierPhone = courier.phone;
+          order.courierVehicle = courier.vehicle;
+          order.courierRating = courier.rating;
+          order.courierCompletedCount = courier.completedCount;
+        }
+      }
+
+      if (patch.status) {
+        const now = new Date().toISOString();
+        order.status = patch.status;
+        if (patch.status === "PREPARING" && !order.preparingAt) {
+          order.preparingAt = now;
+        }
+        if (
+          (patch.status === "OUT_FOR_DELIVERY" ||
+            patch.status === "READY_FOR_PICKUP") &&
+          !order.dispatchedAt
+        ) {
+          order.dispatchedAt = now;
+          if (patch.status === "OUT_FOR_DELIVERY" && !order.courierId) {
+            const couriers = await couriersRepo.listByStore(storeId);
+            const firstActive = couriers.find((c) => c.isActive);
+            if (firstActive) {
+              order.courierId = firstActive.id;
+              order.courierName = firstActive.name;
+              order.courierPhone = firstActive.phone;
+              order.courierVehicle = firstActive.vehicle;
+              order.courierRating = firstActive.rating;
+              order.courierCompletedCount = firstActive.completedCount;
+            }
+          }
+        }
+        if (patch.status === "DELIVERED" && !order.deliveredAt) {
+          order.deliveredAt = now;
+          if (order.courierId) {
+            await pool.execute(
+              "UPDATE couriers SET completed_count = completed_count + 1 WHERE id = ?",
+              [order.courierId]
+            );
+          }
+        }
+      }
+
+      await pool.execute(
+        `UPDATE orders SET
+          status = ?, courier_id = ?, courier_name = ?, courier_phone = ?,
+          courier_vehicle = ?, courier_rating = ?, courier_completed_count = ?,
+          preparing_at = ?, dispatched_at = ?, delivered_at = ?
+         WHERE id = ? AND store_id = ?`,
+        [
+          order.status,
+          order.courierId ?? null,
+          order.courierName ?? null,
+          order.courierPhone ?? null,
+          order.courierVehicle ?? null,
+          order.courierRating ?? null,
+          order.courierCompletedCount ?? null,
+          order.preparingAt ?? null,
+          order.dispatchedAt ?? null,
+          order.deliveredAt ?? null,
+          order.id,
+          storeId,
+        ]
+      );
+
+      return order;
+    }
+
     return mutateDatabase((db) => {
       const order = db.orders.find(
         (o) => o.id === orderId && o.storeId === storeId
@@ -706,7 +2241,6 @@ export const ordersRepo = {
           !order.dispatchedAt
         ) {
           order.dispatchedAt = now;
-          // Se o lojista não escolheu entregador para entrega, vincula automaticamente o primeiro ativo
           if (patch.status === "OUT_FOR_DELIVERY" && !order.courierId) {
             const firstActive = db.couriers.find(
               (c) => c.storeId === storeId && c.isActive
@@ -735,11 +2269,46 @@ export const ordersRepo = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Log de E-mails de Aprovação                                                */
+/* -------------------------------------------------------------------------- */
+
 export const emailsRepo = {
-  listAll(): EmailNotificationLog[] {
+  async listAll(): Promise<EmailNotificationLog[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM email_logs ORDER BY sent_at DESC LIMIT 100"
+      );
+      return rows.map(mapEmailLog);
+    }
     return readDatabase().emailLogs;
   },
-  add(log: EmailNotificationLog): void {
+
+  async add(log: EmailNotificationLog): Promise<void> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO email_logs (
+          id, recipient, subject, store_id, store_name, approve_url,
+          reject_url, text_body, delivery_mode, sent_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          log.id,
+          log.to,
+          log.subject,
+          log.storeId ?? null,
+          log.storeName ?? null,
+          log.approveUrl ?? null,
+          log.rejectUrl ?? null,
+          log.textBody,
+          log.deliveryMode,
+          log.sentAt,
+        ]
+      );
+      return;
+    }
+
     mutateDatabase((db) => {
       db.emailLogs.unshift(log);
     });

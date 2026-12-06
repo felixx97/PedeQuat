@@ -29,11 +29,14 @@ export default async function StoresDirectoryPage({
   const onlyOpen = abertas === "1";
   const onlyFree = gratis === "1";
 
-  const stores = storesRepo.listApproved({
-    category: categoria,
-    onlyOpen,
-    onlyFreeDelivery: onlyFree,
-  });
+  const [stores, allApprovedStores] = await Promise.all([
+    storesRepo.listApproved({
+      category: categoria,
+      onlyOpen,
+      onlyFreeDelivery: onlyFree,
+    }),
+    storesRepo.listApproved(),
+  ]);
 
   return (
     <AppShell>
@@ -66,7 +69,7 @@ export default async function StoresDirectoryPage({
                 : "border border-slate-200 bg-white text-slate-700"
             }`}
           >
-            Todas ({storesRepo.listApproved().length})
+            Todas ({allApprovedStores.length})
           </Link>
           <Link
             href={onlyOpen ? "/lojas" : "/lojas?abertas=1"}

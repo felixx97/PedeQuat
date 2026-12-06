@@ -13,8 +13,10 @@ export async function GET() {
   const auth = await requireApprovedMerchant();
   if (!auth.ok) return auth.response;
 
-  const products = productsRepo.listByStoreForMerchant(auth.store.id);
-  const categories = storesRepo.listCategories(auth.store.id);
+  const [products, categories] = await Promise.all([
+    productsRepo.listByStoreForMerchant(auth.store.id),
+    storesRepo.listCategories(auth.store.id),
+  ]);
   return NextResponse.json({ products, categories });
 }
 
@@ -39,7 +41,7 @@ export async function POST(request: Request) {
       ? data.promoPriceCents
       : undefined;
 
-  const product = productsRepo.create(auth.store.id, {
+  const product = await productsRepo.create(auth.store.id, {
     ean: data.ean || undefined,
     name: data.name,
     brandOrigin: data.brandOrigin,

@@ -17,13 +17,15 @@ export default async function MerchantOrdersPage() {
   if (!user) redirect("/entrar?next=/lojista/pedidos");
   if (user.role !== "MERCHANT") redirect("/");
 
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (!store || store.status !== "APPROVED") {
     redirect("/lojista/aguardando-aprovacao");
   }
 
-  const orders = ordersRepo.listByStore(store.id);
-  const couriers = couriersRepo.listByStore(store.id);
+  const [orders, couriers] = await Promise.all([
+    ordersRepo.listByStore(store.id),
+    couriersRepo.listByStore(store.id),
+  ]);
 
   return (
     <MerchantShell storeName={store.name} storeSlug={store.slug}>

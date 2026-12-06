@@ -13,7 +13,7 @@ export async function GET() {
   const auth = await requireApprovedMerchant();
   if (!auth.ok) return auth.response;
 
-  const categories = storesRepo.listCategories(auth.store.id);
+  const categories = await storesRepo.listCategories(auth.store.id);
   return NextResponse.json({ categories });
 }
 
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const category = storesRepo.createCategory(auth.store.id, parsed.data.name);
+  const category = await storesRepo.createCategory(auth.store.id, parsed.data.name);
   return NextResponse.json({ category }, { status: 201 });
 }
 
@@ -45,6 +45,6 @@ export async function DELETE(request: Request) {
   if (!id) {
     return NextResponse.json({ error: "ID da categoria ausente." }, { status: 400 });
   }
-  storesRepo.deleteCategory(auth.store.id, id);
+  await storesRepo.deleteCategory(auth.store.id, id);
   return NextResponse.json({ ok: true });
 }

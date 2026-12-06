@@ -33,9 +33,11 @@ import {
   ShoppingBag,
   Sparkles,
   Store as StoreIcon,
+  Upload,
   X,
 } from "lucide-react";
 import type {
+  CatalogProduct,
   Product,
   ProductUnitType,
   StoreSectionCategory,
@@ -82,6 +84,36 @@ function inputToCents(val: string): number {
   return Math.round(num * 100);
 }
 
+/** Comprime a foto no navegador (máx. 720px, WebP/JPEG leve) antes do upload. */
+async function compressImageFile(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const maxDim = 720;
+  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Falha ao preparar imagem.");
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+
+  const tryEncode = (type: string, quality: number) =>
+    new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((blob) => resolve(blob), type, quality)
+    );
+
+  const webp = await tryEncode("image/webp", 0.8);
+  if (webp && webp.type === "image/webp" && webp.size <= 550 * 1024) {
+    return webp;
+  }
+  const jpeg = await tryEncode("image/jpeg", 0.82);
+  if (jpeg) return jpeg;
+  throw new Error("Não foi possível comprimir a imagem.");
+}
+
 export function ProductFormClient({
   categories,
   initialProduct,
@@ -103,6 +135,16 @@ export function ProductFormClient({
     initialProduct?.imageUrl ?? PRESET_PHOTOS[0].url
   );
   const [showPhotoPresets, setShowPhotoPresets] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Busca inteligente no Catálogo Mestre Comunitário (por nome/marca)
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalogSuggestions, setCatalogSuggestions] = useState<CatalogProduct[]>(
+    []
+  );
+  const [searchingCatalog, setSearchingCatalog] = useState(false);
 
   const [name, setName] = useState(initialProduct?.name ?? "");
   const [brandOrigin, setBrandOrigin] = useState(
@@ -148,6 +190,95 @@ export function ProductFormClient({
   const discountPct = calcDiscountPercent(priceCents, promoCents);
   const savingsCents =
     promoCents > 0 && promoCents < priceCents ? priceCents - promoCents : 0;
+
+  // Debounce na busca do Catálogo Mestre Comunitário (nome ou marca)
+  useEffect(() => {
+    const q = catalogQuery.trim();
+    if (q.length < 2) {
+      setCatalogSuggestions([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearchingCatalog(true);
+      try {
+        const res = await fetch(
+          `/api/merchant/catalog-search?q=${encodeURIComponent(q)}`,
+          { signal: controller.signal }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setCatalogSuggestions(data.items ?? []);
+        }
+      } catch {
+        // Abortado ou rede instável
+      } finally {
+        setSearchingCatalog(false);
+      }
+    }, 260);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [catalogQuery]);
+
+  const applyCatalogSuggestion = (item: CatalogProduct) => {
+    if (item.ean) setEan(item.ean);
+    setName(item.name);
+    setBrandOrigin(item.brandOrigin);
+    setUnitType(item.unitType ?? "UNIT");
+    setUnitLabel(item.unitLabel);
+    if (item.imageUrl) setImageUrl(item.imageUrl);
+    if (item.description) setDescription(item.description);
+    if (item.lastPriceCents > 0 && !priceStr) {
+      setPriceStr(centsToInput(item.lastPriceCents));
+    }
+    setCatalogSuggestions([]);
+    setCatalogQuery("");
+    const rangeText =
+      item.minPriceCents > 0 && item.maxPriceCents > item.minPriceCents
+        ? ` Faixa praticada na cidade: ${formatBRL(item.minPriceCents)} a ${formatBRL(item.maxPriceCents)}.`
+        : "";
+    setEanBanner(
+      `Modelo "${item.name}" carregado do Catálogo Comunitário com foto e detalhes!${rangeText} Ajuste seu preço, variação ou estoque abaixo.`
+    );
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError(null);
+    setUploadingPhoto(true);
+    try {
+      const compressed = await compressImageFile(file);
+      const ext = compressed.type === "image/webp" ? "webp" : "jpg";
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new File([compressed], `produto.${ext}`, { type: compressed.type })
+      );
+
+      const res = await fetch("/api/merchant/upload-image", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setUploadError(data.error ?? "Não foi possível enviar a imagem.");
+        return;
+      }
+      setImageUrl(data.url);
+      setEanBanner(
+        `Foto enviada e otimizada (${Math.max(1, Math.round(data.sizeBytes / 1024))} KB)! Ela ficará salva no banco para sua loja e para o Catálogo Comunitário.`
+      );
+    } catch {
+      setUploadError("Falha ao processar a foto. Tente outra imagem.");
+    } finally {
+      setUploadingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
 
   // Consulta automática por código de barras (EAN)
   const lookupEan = async (codeOverride?: string) => {
@@ -377,6 +508,65 @@ export function ProductFormClient({
           </button>
         </div>
 
+        {/* Busca por nome no Catálogo Mestre Comunitário */}
+        <div className="mt-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3">
+          <label className="text-xs font-bold text-[#1B6B44]">
+            Reaproveitar produto já cadastrado no PedeQuat (com foto e detalhes)
+          </label>
+          <div className="relative mt-1.5">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={catalogQuery}
+              onChange={(e) => setCatalogQuery(e.target.value)}
+              placeholder="Digite o nome do produto ou marca (ex.: Café, Banana, Queijo...)"
+              className="h-10 w-full rounded-xl border border-emerald-200 bg-white pl-9 pr-9 text-xs outline-none focus:border-[#1B6B44]"
+            />
+            {searchingCatalog && (
+              <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#1B6B44]" />
+            )}
+          </div>
+
+          {catalogSuggestions.length > 0 && (
+            <div className="mt-2 max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+              {catalogSuggestions.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => applyCatalogSuggestion(item)}
+                  className="flex w-full items-center gap-3 p-2.5 text-left transition hover:bg-emerald-50/70"
+                >
+                  <ProductImage
+                    src={item.imageUrl}
+                    alt={item.name}
+                    className="h-11 w-11 shrink-0 rounded-lg border border-slate-100 object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-display text-xs font-extrabold text-[#1E293B]">
+                      {item.name}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {item.brandOrigin} • {item.unitLabel}
+                    </p>
+                    <p className="text-[10px] font-semibold text-[#1B6B44]">
+                      {item.minPriceCents > 0
+                        ? item.minPriceCents === item.maxPriceCents
+                          ? `Ref.: ${formatBRL(item.minPriceCents)}`
+                          : `Ref.: ${formatBRL(item.minPriceCents)} – ${formatBRL(item.maxPriceCents)}`
+                        : "Sem preço de referência"}{" "}
+                      • {item.usageCount}{" "}
+                      {item.usageCount === 1 ? "cadastro" : "cadastros"}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 font-display text-[10px] font-extrabold text-[#1B6B44]">
+                    Usar
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Atalhos de demonstração rápida para apresentar na banca do TCC */}
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
           <span>Testar EAN rápido:</span>
@@ -413,21 +603,46 @@ export function ProductFormClient({
           />
           <div className="min-w-0 flex-1 space-y-2">
             <input
-              type="url"
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handlePhotoUpload}
+              className="hidden"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={uploadingPhoto}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-3 font-display text-xs font-bold text-white hover:bg-[#145335] disabled:opacity-60"
+              >
+                {uploadingPhoto ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                {uploadingPhoto ? "Otimizando..." : "Enviar foto do aparelho"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPhotoPresets((v) => !v)}
+                className="inline-flex h-9 items-center rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 font-display text-xs font-bold text-[#1B6B44] hover:bg-emerald-100"
+              >
+                {showPhotoPresets ? "Ocultar galeria" : "Galeria rápida"}
+              </button>
+            </div>
+            <input
+              type="text"
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="URL da foto do produto"
-              className="h-10 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-xs outline-none focus:border-[#1B6B44]"
+              placeholder="URL da foto ou envie pelo botão acima"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-xs outline-none focus:border-[#1B6B44]"
             />
-            <button
-              type="button"
-              onClick={() => setShowPhotoPresets((v) => !v)}
-              className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
-            >
-              {showPhotoPresets
-                ? "Ocultar galeria rápida"
-                : "Escolher de galeria pronta (rápido)"}
-            </button>
+            {uploadError && (
+              <p className="text-[11px] font-semibold text-rose-600">
+                {uploadError}
+              </p>
+            )}
           </div>
         </div>
 

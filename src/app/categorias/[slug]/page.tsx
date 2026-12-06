@@ -37,8 +37,10 @@ export default async function CategoryPage({
 }) {
   const { slug } = await params;
   const meta = getCategoryMeta(slug);
-  const stores = storesRepo.listApproved({ category: slug });
-  const products = productsRepo.listPublic({ categorySlug: slug });
+  const [stores, products] = await Promise.all([
+    storesRepo.listApproved({ category: slug }),
+    productsRepo.listPublic({ categorySlug: slug }),
+  ]);
 
   return (
     <AppShell>

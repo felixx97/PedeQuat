@@ -13,7 +13,7 @@ import { couriersRepo } from "@/lib/repositories";
 export async function GET() {
   const auth = await requireApprovedMerchant();
   if (!auth.ok) return auth.response;
-  return NextResponse.json({ couriers: couriersRepo.listByStore(auth.store.id) });
+  return NextResponse.json({ couriers: await couriersRepo.listByStore(auth.store.id) });
 }
 
 export async function POST(request: Request) {
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const courier = couriersRepo.create(auth.store.id, parsed.data);
+  const courier = await couriersRepo.create(auth.store.id, parsed.data);
   return NextResponse.json({ courier }, { status: 201 });
 }
 
@@ -43,6 +43,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Entregador inválido." }, { status: 400 });
   }
 
-  const updated = couriersRepo.toggleActive(auth.store.id, parsed.data.courierId);
+  const updated = await couriersRepo.toggleActive(auth.store.id, parsed.data.courierId);
   return NextResponse.json({ courier: updated });
 }

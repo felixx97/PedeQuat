@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     .filter(Boolean)
     .slice(0, 30);
 
-  const orders = ordersRepo.listByCustomer(user?.id, codes);
+  const orders = await ordersRepo.listByCustomer(user?.id, codes);
   return NextResponse.json({ orders });
 }
 
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
   }
 
   const user = await getCurrentUser();
-  const result = ordersRepo.createOrder({
+  const result = await ordersRepo.createOrder({
     ...parsed.data,
     customerId: user?.id,
   });

@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   }
 
   const code = parsed.data.code.toUpperCase();
-  const coupons = couponsRepo.listByStore(parsed.data.storeId);
+  const coupons = await couponsRepo.listByStore(parsed.data.storeId);
   const match = coupons.find((c) => c.code === code && c.isActive);
 
   if (!match) {

@@ -16,7 +16,7 @@ export default async function MerchantSettingsPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/entrar?next=/lojista/configuracoes");
   if (user.role !== "MERCHANT") redirect("/");
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (!store || store.status !== "APPROVED") redirect("/lojista/aguardando-aprovacao");
 
   return (

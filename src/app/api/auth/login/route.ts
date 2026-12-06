@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const user = usersRepo.findByEmail(parsed.data.email);
+  const user = await usersRepo.findByEmail(parsed.data.email);
   if (!user) {
     return NextResponse.json(
       { error: "E-mail ou senha incorretos." },
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     role: user.role,
   });
 
-  const publicUser = toPublicUser(user);
+  const publicUser = await toPublicUser(user);
 
   // Define o destino pós-login conforme o papel e aprovação do usuário
   let redirectTo = "/";

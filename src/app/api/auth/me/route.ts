@@ -33,6 +33,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
   }
 
-  const updated = usersRepo.updateProfile(user.id, parsed.data);
+  const updated = await usersRepo.updateProfile(user.id, parsed.data);
   return NextResponse.json({ user: updated });
 }

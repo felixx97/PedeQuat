@@ -17,7 +17,7 @@ import type { PublicUser, Store } from "@/types/domain";
 export async function getCurrentUser(): Promise<PublicUser | null> {
   const session = await getServerSession();
   if (!session) return null;
-  const user = usersRepo.findById(session.userId);
+  const user = await usersRepo.findById(session.userId);
   if (!user) return null;
   return toPublicUser(user);
 }
@@ -37,7 +37,7 @@ export async function requireApprovedMerchant(): Promise<
     };
   }
 
-  const user = usersRepo.findById(session.userId);
+  const user = await usersRepo.findById(session.userId);
   if (!user || user.role !== "MERCHANT") {
     return {
       ok: false,
@@ -48,7 +48,7 @@ export async function requireApprovedMerchant(): Promise<
     };
   }
 
-  const store = storesRepo.findByOwnerId(user.id);
+  const store = await storesRepo.findByOwnerId(user.id);
   if (!store) {
     return {
       ok: false,
@@ -75,7 +75,7 @@ export async function requireApprovedMerchant(): Promise<
     };
   }
 
-  return { ok: true, user: toPublicUser(user), store };
+  return { ok: true, user: await toPublicUser(user), store };
 }
 
 export async function requireAdmin(): Promise<
@@ -93,7 +93,7 @@ export async function requireAdmin(): Promise<
     };
   }
 
-  const user = usersRepo.findById(session.userId);
+  const user = await usersRepo.findById(session.userId);
   const allowedAdminEmail = getAdminApprovalEmail();
 
   if (
@@ -110,5 +110,5 @@ export async function requireAdmin(): Promise<
     };
   }
 
-  return { ok: true, user: toPublicUser(user) };
+  return { ok: true, user: await toPublicUser(user) };
 }

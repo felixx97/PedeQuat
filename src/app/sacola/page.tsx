@@ -16,8 +16,8 @@ export const metadata: Metadata = {
   description: "Revise seus itens, escolha entrega ou retirada e finalize seu pedido no PedeQuat.",
 };
 
-export default function CartCheckoutPage() {
-  const stores = storesRepo.listApproved();
+export default async function CartCheckoutPage() {
+  const stores = await storesRepo.listApproved();
   return (
     <AppShell hideFloatingCart>
       <CheckoutClient stores={stores} />

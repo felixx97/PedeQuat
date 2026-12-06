@@ -11,7 +11,9 @@ import type { MetadataRoute } from "next";
 import { STORE_CATEGORIES } from "@/lib/format";
 import { storesRepo } from "@/lib/repositories";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export const dynamic = "force-dynamic";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl =
     process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
     "https://pedequat.com.br";
@@ -33,14 +35,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.8,
   }));
 
-  const storeRoutes: MetadataRoute.Sitemap = storesRepo
-    .listApproved()
-    .map((store) => ({
+  let storeRoutes: MetadataRoute.Sitemap = [];
+  try {
+    const stores = await storesRepo.listApproved();
+    storeRoutes = stores.map((store) => ({
       url: `${baseUrl}/loja/${store.slug}`,
       lastModified: new Date(store.approvedAt ?? store.createdAt),
       changeFrequency: "daily",
       priority: 0.9,
     }));
+  } catch {
+    storeRoutes = [];
+  }
 
   return [...staticRoutes, ...categoryRoutes, ...storeRoutes];
 }

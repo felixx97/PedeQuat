@@ -23,8 +23,10 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const { q = "" } = await searchParams;
-  const stores = storesRepo.listApproved();
-  const products = productsRepo.listPublic();
+  const [stores, products] = await Promise.all([
+    storesRepo.listApproved(),
+    productsRepo.listPublic(),
+  ]);
 
   return (
     <AppShell>
