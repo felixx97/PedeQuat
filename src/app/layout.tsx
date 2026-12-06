@@ -11,33 +11,11 @@
  */
 
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Lato, Nunito } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
 import { BrandSplash } from "@/components/layout/BrandSplash";
 import { getCurrentUser } from "@/lib/auth/guards";
-
-const nunito = Nunito({
-  subsets: ["latin"],
-  weight: ["600", "700", "800"],
-  variable: "--font-nunito",
-  display: "swap",
-});
-
-const lato = Lato({
-  subsets: ["latin"],
-  weight: ["400", "700"],
-  variable: "--font-lato",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["500", "700"],
-  variable: "--font-jetbrains-mono",
-  display: "swap",
-});
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://pedequat.com.br";
 
@@ -97,10 +75,20 @@ export default async function RootLayout({
   const initialUser = await getCurrentUser();
 
   return (
-    <html
-      lang="pt-BR"
-      className={`${nunito.variable} ${lato.variable} ${jetbrainsMono.variable}`}
-    >
+    <html lang="pt-BR">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Lato:wght@400;700&family=Nunito:wght@600;700;800&display=swap"
+        />
+      </head>
       <body className="antialiased">
         <BrandSplash />
         <AuthProvider initialUser={initialUser}>

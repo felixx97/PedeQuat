@@ -22,10 +22,10 @@
   --color-muted: #64748b;           /* Textos secundários de apoio */
   --color-border-soft: #e2e8f0;     /* Bordas sutis dos cartões */
 
-  /* Tipografia configurada via next/font/google em src/app/layout.tsx */
-  --font-display: var(--font-nunito), system-ui, -apple-system, sans-serif;
-  --font-sans: var(--font-lato), system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  /* Tipografia oficial carregada via Google Fonts CDN (sem falha de build na Hostinger) */
+  --font-display: "Nunito", system-ui, -apple-system, sans-serif;
+  --font-sans: "Lato", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 /* Estilo base da página */
