@@ -15,6 +15,7 @@ import { JetBrains_Mono, Lato, Nunito } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
+import { BrandSplash } from "@/components/layout/BrandSplash";
 import { getCurrentUser } from "@/lib/auth/guards";
 
 const nunito = Nunito({
@@ -101,6 +102,7 @@ export default async function RootLayout({
       className={`${nunito.variable} ${lato.variable} ${jetbrainsMono.variable}`}
     >
       <body className="antialiased">
+        <BrandSplash />
         <AuthProvider initialUser={initialUser}>
           <CartProvider>{children}</CartProvider>
         </AuthProvider>

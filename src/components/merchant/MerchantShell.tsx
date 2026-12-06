@@ -173,24 +173,18 @@ export function MerchantShell({
 
       {/* Coluna principal */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Topo Mobile com Logo PedeQuat */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur-md md:hidden">
+        {/* Topo Mobile limpo */}
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2.5">
-            <Link href="/" className="shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/brand/logo-pedequat.jpg"
-                alt="PedeQuat"
-                className="h-7 w-auto rounded-md object-contain"
-              />
-            </Link>
-            <div className="h-5 w-px bg-slate-200" />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#1B6B44]">
+              <StoreIcon className="h-5 w-5" />
+            </span>
             <div className="min-w-0">
-              <p className="font-display text-[10px] font-bold uppercase tracking-wider text-[#1B6B44]">
-                Admin da Loja
+              <p className="font-display text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                PedeQuat Delivery
               </p>
-              <p className="max-w-[130px] truncate font-display text-xs font-extrabold text-[#1E293B]">
-                {storeName}
+              <p className="font-display text-sm font-extrabold text-[#1E293B]">
+                Painel Lojista
               </p>
             </div>
           </div>
