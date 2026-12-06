@@ -15,7 +15,7 @@
 import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Loader2, Lock, Mail, Store } from "lucide-react";
+import { ArrowRight, Loader2, Lock, Mail } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/context/AuthContext";
 
@@ -144,7 +144,7 @@ function LoginFormContent() {
           </button>
         </form>
 
-        <div className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-center text-xs">
+        <div className="mt-6 border-t border-slate-100 pt-5 text-center text-xs">
           <p className="text-slate-600">
             Ainda não tem conta de morador?{" "}
             <Link
@@ -154,13 +154,6 @@ function LoginFormContent() {
               Criar conta grátis
             </Link>
           </p>
-          <Link
-            href="/seja-parceiro"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 font-display font-extrabold text-[#1B6B44] hover:bg-emerald-100"
-          >
-            <Store className="h-4 w-4" />
-            Quero cadastrar meu comércio (sujeito à aprovação)
-          </Link>
         </div>
       </div>
 

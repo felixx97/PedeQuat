@@ -100,8 +100,8 @@ export function OrdersListClient() {
             Você ainda não tem pedidos por aqui
           </p>
           <p className="mt-1 text-sm text-slate-500">
-            Explore as lojas de Quatipuru ou digite o código <strong>1084</strong>{" "}
-            acima para ver o acompanhamento demonstrativo do TCC.
+            Explore as lojas de Quatipuru ou digite o número do seu pedido acima
+            para acompanhar o andamento em tempo real.
           </p>
           <Link
             href="/"

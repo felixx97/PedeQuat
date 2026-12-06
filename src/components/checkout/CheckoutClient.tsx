@@ -103,6 +103,12 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
       setCustomerEmail(user.email);
       if (user.defaultAddress) setAddress(user.defaultAddress);
       if (user.neighborhood) setNeighborhood(user.neighborhood);
+      if (user.addressReference || user.deliveryNotes) {
+        const combinedRef = [user.addressReference, user.deliveryNotes]
+          .filter(Boolean)
+          .join(" • ");
+        setReference(combinedRef);
+      }
       return;
     }
 

@@ -15,7 +15,6 @@ import {
   Flame,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Star,
   Store as StoreIcon,
 } from "lucide-react";
@@ -309,32 +308,6 @@ export default async function HomePage() {
                 </Link>
               );
             })}
-          </div>
-        </section>
-
-        {/* Banner de Convite para Comerciantes Locais */}
-        <section className="px-4 md:px-0">
-          <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 md:flex-row md:items-center">
-            <div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-display text-[11px] font-extrabold text-[#1B6B44]">
-                <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />
-                Projeto Comunitário Open Source
-              </span>
-              <h2 className="mt-2 font-display text-lg font-extrabold text-[#1E293B]">
-                Tem mercadinho, padaria, farmácia ou comércio na cidade?
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Saia da bagunça de áudios e pedidos perdidos no WhatsApp. Peça o
-                cadastro da sua loja no PedeQuat sem taxas abusivas.
-              </p>
-            </div>
-            <Link
-              href="/seja-parceiro"
-              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1B6B44] px-5 font-display text-sm font-bold text-white shadow-sm hover:bg-[#145335]"
-            >
-              Solicitar cadastro da loja
-              <ArrowRight className="h-4 w-4" />
-            </Link>
           </div>
         </section>
       </div>

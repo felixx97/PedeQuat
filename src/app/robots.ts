@@ -16,8 +16,8 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/", "/lojas", "/loja/", "/categorias/", "/busca", "/seja-parceiro"],
-      disallow: ["/admin", "/lojista", "/api", "/sacola", "/perfil"],
+      allow: ["/", "/lojas", "/loja/", "/categorias/", "/busca"],
+      disallow: ["/admin", "/lojista", "/api", "/sacola", "/perfil", "/seja-parceiro"],
     },
     sitemap: `${baseUrl}/sitemap.xml`,
   };

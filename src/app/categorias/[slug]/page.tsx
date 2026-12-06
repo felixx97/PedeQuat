@@ -110,10 +110,10 @@ export default async function CategoryPage({
                 Ainda estamos cadastrando os itens desta categoria em Quatipuru.
               </p>
               <Link
-                href="/seja-parceiro"
+                href="/lojas"
                 className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#1B6B44] px-4 font-display text-xs font-bold text-white"
               >
-                Tem uma loja neste ramo? Cadastre-se
+                Ver todas as lojas disponíveis
               </Link>
             </div>
           ) : (

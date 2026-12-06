@@ -12,7 +12,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2, Store, UserPlus } from "lucide-react";
+import { ArrowRight, Loader2, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/context/AuthContext";
 
@@ -184,21 +184,11 @@ export default function CustomerRegisterPage() {
             </button>
           </form>
 
-          <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-center text-xs">
+          <div className="mt-5 border-t border-slate-100 pt-4 text-center text-xs">
             <p className="text-slate-500">
               Já tem conta?{" "}
               <Link href="/entrar" className="font-bold text-[#1B6B44] hover:underline">
                 Entrar agora
-              </Link>
-            </p>
-            <p className="text-slate-500">
-              É comerciante?{" "}
-              <Link
-                href="/seja-parceiro"
-                className="inline-flex items-center gap-1 font-bold text-[#1B6B44] hover:underline"
-              >
-                <Store className="h-3.5 w-3.5" />
-                Solicitar cadastro de loja
               </Link>
             </p>
           </div>

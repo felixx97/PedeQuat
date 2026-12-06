@@ -61,8 +61,11 @@ export interface UserRecord {
   phone: string;
   passwordHash: string;
   role: UserRole;
+  avatarUrl?: string;
   defaultAddress?: string;
   neighborhood?: string;
+  addressReference?: string;
+  deliveryNotes?: string;
   createdAt: string;
 }
 
@@ -72,8 +75,11 @@ export interface PublicUser {
   email: string;
   phone: string;
   role: UserRole;
+  avatarUrl?: string;
   defaultAddress?: string;
   neighborhood?: string;
+  addressReference?: string;
+  deliveryNotes?: string;
   /** ID da loja caso o usuário seja um comerciante */
   storeId?: string;
   /** Status de aprovação da loja caso o usuário seja um comerciante */

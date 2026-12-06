@@ -6,7 +6,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Clock, MapPin, Star } from "lucide-react";
+import { Clock, MapPin, Star } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { STORE_CATEGORIES, formatBRL, getCategoryMeta } from "@/lib/format";
@@ -47,16 +47,9 @@ export default async function StoresDirectoryPage({
               Lojas em Quatipuru - PA
             </h1>
             <p className="text-sm text-slate-500">
-              Todos os comércios aprovados pela coordenação comunitária do PedeQuat.
+              Todos os comércios aprovados no PedeQuat.
             </p>
           </div>
-          <Link
-            href="/seja-parceiro"
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#1B6B44] bg-white px-4 font-display text-xs font-bold text-[#1B6B44] hover:bg-emerald-50"
-          >
-            Cadastrar meu comércio
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
         </div>
 
         {/* Filtros por categoria e status */}

@@ -73,8 +73,11 @@ const CREATE_TABLE_STATEMENTS: string[] = [
     phone VARCHAR(40) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(24) NOT NULL DEFAULT 'CUSTOMER',
+    avatar_url VARCHAR(500) NULL,
     default_address VARCHAR(255) NULL,
     neighborhood VARCHAR(120) NULL,
+    address_reference VARCHAR(255) NULL,
+    delivery_notes VARCHAR(255) NULL,
     created_at VARCHAR(40) NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
@@ -263,12 +266,40 @@ const CREATE_TABLE_STATEMENTS: string[] = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
+async function ensureUserExtraColumns(pool: Pool): Promise<void> {
+  const columns: Array<{ name: string; definition: string }> = [
+    { name: "avatar_url", definition: "VARCHAR(500) NULL" },
+    { name: "address_reference", definition: "VARCHAR(255) NULL" },
+    { name: "delivery_notes", definition: "VARCHAR(255) NULL" },
+  ];
+
+  const [existing] = await pool.query<RowDataPacket[]>(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users'`
+  );
+  const existingNames = new Set(
+    existing.map((r) => String(r.COLUMN_NAME).toLowerCase())
+  );
+
+  for (const col of columns) {
+    if (!existingNames.has(col.name)) {
+      await pool.execute(
+        `ALTER TABLE users ADD COLUMN ${col.name} ${col.definition}`
+      );
+    }
+  }
+}
+
 async function bootstrapMysqlDatabase(): Promise<void> {
   const pool = getMysqlPool();
 
   for (const sql of CREATE_TABLE_STATEMENTS) {
     await pool.execute(sql);
   }
+
+  // Evolução segura de schema: garante novas colunas opcionais em bancos já criados
+  await ensureUserExtraColumns(pool);
 
   // Verifica se o banco já foi populado (seed inicial só roda uma vez)
   const [rows] = await pool.query<RowDataPacket[]>(

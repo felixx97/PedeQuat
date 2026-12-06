@@ -107,6 +107,13 @@ export function AppShell({
                   <ShieldCheck className="h-4 w-4" />
                 ) : isMerchant ? (
                   <Store className="h-4 w-4" />
+                ) : user.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.name}
+                    className="h-5 w-5 rounded-full object-cover"
+                  />
                 ) : (
                   <User className="h-4 w-4" />
                 )}
@@ -187,12 +194,6 @@ export function AppShell({
             >
               Pedidos
             </Link>
-            <Link
-              href="/seja-parceiro"
-              className="rounded-xl px-3 py-2 font-display text-sm font-bold text-[#1B6B44] hover:bg-emerald-50"
-            >
-              Cadastrar Loja
-            </Link>
 
             {isMerchant && (
               <Link
@@ -226,9 +227,18 @@ export function AppShell({
 
             <Link
               href={user ? "/perfil" : "/entrar"}
-              className="flex h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 font-display text-sm font-bold text-[#1E293B] hover:bg-slate-50"
+              className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 font-display text-sm font-bold text-[#1E293B] hover:bg-slate-50"
             >
-              <User className="h-4 w-4 text-[#1B6B44]" />
+              {user?.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name}
+                  className="h-6 w-6 rounded-full object-cover"
+                />
+              ) : (
+                <User className="h-4 w-4 text-[#1B6B44]" />
+              )}
               {user ? user.name.split(" ")[0] : "Entrar"}
             </Link>
           </nav>
@@ -254,11 +264,11 @@ export function AppShell({
             </span>
           </div>
           <div className="flex items-center gap-4 font-semibold">
-            <Link href="/seja-parceiro" className="text-[#1B6B44] hover:underline">
-              Cadastrar meu comércio
+            <Link href="/lojas" className="hover:text-[#1E293B]">
+              Lojas em Quatipuru
             </Link>
             <Link href="/entrar" className="hover:text-[#1E293B]">
-              Acesso Lojista / Admin
+              Entrar na conta
             </Link>
           </div>
         </div>

@@ -12,8 +12,11 @@ import { usersRepo } from "@/lib/repositories";
 const updateProfileSchema = z.object({
   name: z.string().trim().min(2).optional(),
   phone: z.string().trim().min(8).optional(),
+  avatarUrl: z.string().trim().max(500).optional(),
   defaultAddress: z.string().trim().max(200).optional(),
   neighborhood: z.string().trim().max(100).optional(),
+  addressReference: z.string().trim().max(200).optional(),
+  deliveryNotes: z.string().trim().max(240).optional(),
 });
 
 export async function GET() {

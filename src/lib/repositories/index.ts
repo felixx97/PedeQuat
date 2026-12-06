@@ -66,8 +66,11 @@ function mapUser(r: RowDataPacket): UserRecord {
     phone: String(r.phone),
     passwordHash: String(r.password_hash),
     role: r.role as UserRecord["role"],
+    avatarUrl: r.avatar_url ?? undefined,
     defaultAddress: r.default_address ?? undefined,
     neighborhood: r.neighborhood ?? undefined,
+    addressReference: r.address_reference ?? undefined,
+    deliveryNotes: r.delivery_notes ?? undefined,
     createdAt: String(r.created_at),
   };
 }
@@ -296,8 +299,11 @@ export async function toPublicUser(user: UserRecord): Promise<PublicUser> {
     email: user.email,
     phone: user.phone,
     role: user.role,
+    avatarUrl: user.avatarUrl,
     defaultAddress: user.defaultAddress,
     neighborhood: user.neighborhood,
+    addressReference: user.addressReference,
+    deliveryNotes: user.deliveryNotes,
     storeId: ownedStore?.id,
     storeStatus: ownedStore?.status,
   };
@@ -394,8 +400,11 @@ export const usersRepo = {
     patch: {
       name?: string;
       phone?: string;
+      avatarUrl?: string;
       defaultAddress?: string;
       neighborhood?: string;
+      addressReference?: string;
+      deliveryNotes?: string;
     }
   ): Promise<PublicUser | null> {
     if (isMysqlEnabled()) {
@@ -405,6 +414,10 @@ export const usersRepo = {
         ...existing,
         name: patch.name ? patch.name.trim() : existing.name,
         phone: patch.phone ? patch.phone.trim() : existing.phone,
+        avatarUrl:
+          patch.avatarUrl !== undefined
+            ? patch.avatarUrl.trim() || undefined
+            : existing.avatarUrl,
         defaultAddress:
           patch.defaultAddress !== undefined
             ? patch.defaultAddress.trim()
@@ -413,15 +426,26 @@ export const usersRepo = {
           patch.neighborhood !== undefined
             ? patch.neighborhood.trim()
             : existing.neighborhood,
+        addressReference:
+          patch.addressReference !== undefined
+            ? patch.addressReference.trim()
+            : existing.addressReference,
+        deliveryNotes:
+          patch.deliveryNotes !== undefined
+            ? patch.deliveryNotes.trim()
+            : existing.deliveryNotes,
       };
       const pool = await ensureMysqlReady();
       await pool.execute(
-        `UPDATE users SET name = ?, phone = ?, default_address = ?, neighborhood = ? WHERE id = ?`,
+        `UPDATE users SET name = ?, phone = ?, avatar_url = ?, default_address = ?, neighborhood = ?, address_reference = ?, delivery_notes = ? WHERE id = ?`,
         [
           updated.name,
           updated.phone,
+          updated.avatarUrl ?? null,
           updated.defaultAddress ?? null,
           updated.neighborhood ?? null,
+          updated.addressReference ?? null,
+          updated.deliveryNotes ?? null,
           userId,
         ]
       );
@@ -433,10 +457,16 @@ export const usersRepo = {
       if (!user) return null;
       if (patch.name) user.name = patch.name.trim();
       if (patch.phone) user.phone = patch.phone.trim();
+      if (patch.avatarUrl !== undefined)
+        user.avatarUrl = patch.avatarUrl.trim() || undefined;
       if (patch.defaultAddress !== undefined)
         user.defaultAddress = patch.defaultAddress.trim();
       if (patch.neighborhood !== undefined)
         user.neighborhood = patch.neighborhood.trim();
+      if (patch.addressReference !== undefined)
+        user.addressReference = patch.addressReference.trim();
+      if (patch.deliveryNotes !== undefined)
+        user.deliveryNotes = patch.deliveryNotes.trim();
       return user;
     });
     return updated ? toPublicUser(updated) : null;

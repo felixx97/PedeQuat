@@ -18,7 +18,9 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowRight,
   Bike,
+  Camera,
   CheckCircle2,
   Clock,
   FileText,
@@ -32,8 +34,10 @@ import {
   Star,
   Store as StoreIcon,
   Truck,
+  UserCheck,
   X,
 } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import type { Order } from "@/types/domain";
 import {
   ORDER_STATUS_META,
@@ -53,6 +57,7 @@ export function OrderTrackingClient({
   initialOrder: Order;
   isJustCreated: boolean;
 }) {
+  const { user } = useAuth();
   const [order, setOrder] = useState<Order>(initialOrder);
   const [showReceipt, setShowReceipt] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -478,6 +483,34 @@ export function OrderTrackingClient({
           Ver Comprovante do Pedido
         </button>
       </div>
+
+      {/* Convite Pós-Compra: Complementar Perfil com Foto e Dados Extras */}
+      <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#1B6B44] shadow-2xs">
+            {user ? <Camera className="h-5 w-5" /> : <UserCheck className="h-5 w-5" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-sm font-extrabold text-[#1E293B]">
+              {user
+                ? "Quer deixar seu perfil completo?"
+                : "Salve seus dados para a próxima compra"}
+            </h3>
+            <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+              {user
+                ? "Adicione sua foto, ponto de referência e observações de entrega no seu perfil para comprar ainda mais rápido."
+                : "Crie sua conta gratuita de morador para adicionar foto, salvar seu endereço e ver todos os seus pedidos em um só lugar."}
+            </p>
+            <Link
+              href={user ? "/perfil" : "/cadastro"}
+              className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-4 font-display text-xs font-extrabold text-white shadow-xs hover:bg-[#145335]"
+            >
+              {user ? "Complementar meu perfil" : "Completar meu cadastro"}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {/* Modal de Comprovante do Pedido (imprimível) */}
       {showReceipt && (

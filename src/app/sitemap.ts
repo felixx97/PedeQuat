@@ -22,11 +22,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/`, changeFrequency: "daily", priority: 1.0 },
     { url: `${baseUrl}/lojas`, changeFrequency: "daily", priority: 0.9 },
     { url: `${baseUrl}/busca`, changeFrequency: "daily", priority: 0.8 },
-    {
-      url: `${baseUrl}/seja-parceiro`,
-      changeFrequency: "monthly",
-      priority: 0.7,
-    },
   ];
 
   const categoryRoutes: MetadataRoute.Sitemap = STORE_CATEGORIES.map((cat) => ({
