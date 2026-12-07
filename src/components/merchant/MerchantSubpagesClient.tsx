@@ -32,7 +32,7 @@ import type {
   Store,
   StoreSectionCategory,
 } from "@/types/domain";
-import { formatBRL } from "@/lib/format";
+import { formatBRL, getStoreLogoUrl } from "@/lib/format";
 
 export function CategoriesManager({
   initialCategories,
@@ -324,21 +324,15 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
             }}
           >
             <div className="flex h-full items-end gap-3">
-              {form.logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={form.logoUrl}
-                  alt={form.name}
-                  className="h-14 w-14 shrink-0 rounded-2xl border-2 border-white bg-white object-cover shadow"
-                />
-              ) : (
-                <span
-                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-white bg-white font-display text-base font-extrabold shadow"
-                  style={{ color: form.brandColor }}
-                >
-                  {form.name.slice(0, 2).toUpperCase()}
-                </span>
-              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={getStoreLogoUrl({
+                  logoUrl: form.logoUrl,
+                  category: initialStore.category,
+                })}
+                alt={form.name}
+                className="h-14 w-14 shrink-0 rounded-2xl border-2 border-white bg-white object-cover shadow"
+              />
               <div className="min-w-0">
                 <p className="truncate font-display text-base font-extrabold text-white drop-shadow-xs">
                   {form.name || "Sua Loja"}

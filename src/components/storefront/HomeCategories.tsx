@@ -23,7 +23,7 @@ export function HomeCategories({ activeSlug }: { activeSlug?: string }) {
     <section className="px-4 md:px-0">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="font-display text-base font-extrabold text-[#1E293B] md:text-lg">
-          Categorias no Bairro
+          Categorias
         </h2>
         <button
           type="button"

@@ -25,6 +25,7 @@ import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import {
   formatBRL,
   getCategoryMeta,
+  getStoreLogoUrl,
   normalizePhoneDigits,
 } from "@/lib/format";
 import { productsRepo, storesRepo } from "@/lib/repositories";
@@ -144,21 +145,12 @@ export default async function StorePage({
             </div>
 
             <div className="mt-4 flex items-center gap-4">
-              {store.logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={store.logoUrl}
-                  alt={store.name}
-                  className="h-16 w-16 shrink-0 rounded-2xl border-2 border-white bg-white object-cover shadow-md md:h-20 md:w-20"
-                />
-              ) : (
-                <span
-                  className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-white bg-white font-display text-xl font-extrabold shadow-md md:h-20 md:w-20"
-                  style={{ color: brandColor }}
-                >
-                  {store.name.slice(0, 2).toUpperCase()}
-                </span>
-              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={getStoreLogoUrl(store)}
+                alt={store.name}
+                className="h-16 w-16 shrink-0 rounded-2xl border-2 border-white bg-white object-cover shadow-md md:h-20 md:w-20"
+              />
               <div className="min-w-0">
                 <h1 className="flex items-center gap-2 font-display text-2xl font-extrabold drop-shadow-xs">
                   <span className="truncate">{store.name}</span>

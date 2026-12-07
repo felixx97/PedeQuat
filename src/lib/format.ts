@@ -155,6 +155,29 @@ export function getCategoryMeta(slug: string) {
   );
 }
 
+/**
+ * Retorna a logo da loja: se o lojista/admin já enviou uma imagem própria,
+ * usa ela; senão, usa o emblema padrão pré-salvo conforme o segmento da loja.
+ */
+export function getStoreLogoUrl(store: {
+  logoUrl?: string;
+  category: StoreCategorySlug;
+}): string {
+  if (store.logoUrl?.trim()) return store.logoUrl.trim();
+  const validSlugs: StoreCategorySlug[] = [
+    "mercados",
+    "padarias",
+    "hortifruti",
+    "acougue",
+    "farmacias",
+    "lanchonetes",
+    "construcao",
+    "variedades",
+  ];
+  const slug = validSlugs.includes(store.category) ? store.category : "mercados";
+  return `/brand/segments/${slug}.svg`;
+}
+
 /** Rótulos humanos para o status do pedido (RF08 — linguagem simples). */
 export const ORDER_STATUS_META: Record<
   OrderStatus,

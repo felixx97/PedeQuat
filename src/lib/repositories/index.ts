@@ -399,6 +399,72 @@ export const usersRepo = {
     });
   },
 
+  async listAllPublic(): Promise<PublicUser[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT u.*, s.id AS owned_store_id, s.status AS owned_store_status
+         FROM users u
+         LEFT JOIN stores s ON s.owner_id = u.id
+         ORDER BY u.created_at DESC`
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        name: String(r.name),
+        email: String(r.email),
+        phone: String(r.phone),
+        role: r.role as UserRecord["role"],
+        avatarUrl: r.avatar_url ?? undefined,
+        defaultAddress: r.default_address ?? undefined,
+        neighborhood: r.neighborhood ?? undefined,
+        addressReference: r.address_reference ?? undefined,
+        deliveryNotes: r.delivery_notes ?? undefined,
+        storeId: r.owned_store_id ? String(r.owned_store_id) : undefined,
+        storeStatus: r.owned_store_status ?? undefined,
+      }));
+    }
+
+    const db = readDatabase();
+    return db.users
+      .map((u) => {
+        const ownedStore = db.stores.find((s) => s.ownerId === u.id);
+        return {
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+          role: u.role,
+          avatarUrl: u.avatarUrl,
+          defaultAddress: u.defaultAddress,
+          neighborhood: u.neighborhood,
+          addressReference: u.addressReference,
+          deliveryNotes: u.deliveryNotes,
+          storeId: ownedStore?.id,
+          storeStatus: ownedStore?.status,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  async deleteUser(userId: string): Promise<boolean> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [res] = await pool.execute(
+        "DELETE FROM users WHERE id = ? AND role <> 'ADMIN'",
+        [userId]
+      );
+      return Number((res as { affectedRows?: number }).affectedRows ?? 0) > 0;
+    }
+
+    return mutateDatabase((db) => {
+      const before = db.users.length;
+      db.users = db.users.filter(
+        (u) => !(u.id === userId && u.role !== "ADMIN")
+      );
+      return db.users.length < before;
+    });
+  },
+
   async updateProfile(
     userId: string,
     patch: {
@@ -796,14 +862,16 @@ export const storesRepo = {
       const pool = await ensureMysqlReady();
       await pool.execute(
         `UPDATE stores SET
-          name = ?, description = ?, short_tagline = ?, address = ?,
+          name = ?, category = ?, description = ?, short_tagline = ?, address = ?,
           neighborhood = ?, whatsapp = ?, pix_key = ?, is_open = ?,
           opening_hours = ?, delivery_fee_cents = ?, estimated_time_min = ?,
           estimated_time_max = ?, accepts_delivery = ?, accepts_pickup = ?,
+          featured_promo_title = ?, featured_promo_badge = ?,
           logo_url = ?, banner_url = ?, brand_color = ?, delivery_schedule_note = ?
          WHERE id = ?`,
         [
           merged.name,
+          merged.category,
           merged.description,
           merged.shortTagline,
           merged.address,
@@ -817,6 +885,8 @@ export const storesRepo = {
           merged.estimatedTimeMax,
           merged.acceptsDelivery ? 1 : 0,
           merged.acceptsPickup ? 1 : 0,
+          merged.featuredPromoTitle || null,
+          merged.featuredPromoBadge || null,
           merged.logoUrl || null,
           merged.bannerUrl || null,
           merged.brandColor || null,
@@ -879,6 +949,58 @@ export const storesRepo = {
           rejectionReason?.trim() || "Solicitação recusada pela coordenação.";
       }
       return store;
+    });
+  },
+
+  /** Ação exclusiva do Administrador: apaga completamente uma loja e seus registros vinculados. */
+  async deleteCascade(storeId: string): Promise<boolean> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        await conn.execute(
+          `DELETE oi FROM order_items oi
+           INNER JOIN orders o ON o.id = oi.order_id
+           WHERE o.store_id = ?`,
+          [storeId]
+        );
+        await conn.execute("DELETE FROM orders WHERE store_id = ?", [storeId]);
+        await conn.execute("DELETE FROM products WHERE store_id = ?", [storeId]);
+        await conn.execute(
+          "DELETE FROM store_section_categories WHERE store_id = ?",
+          [storeId]
+        );
+        await conn.execute("DELETE FROM couriers WHERE store_id = ?", [storeId]);
+        await conn.execute("DELETE FROM coupons WHERE store_id = ?", [storeId]);
+        await conn.execute("DELETE FROM email_logs WHERE store_id = ?", [
+          storeId,
+        ]);
+        const [res] = await conn.execute("DELETE FROM stores WHERE id = ?", [
+          storeId,
+        ]);
+        await conn.commit();
+        return Number((res as { affectedRows?: number }).affectedRows ?? 0) > 0;
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+    }
+
+    return mutateDatabase((db) => {
+      const before = db.stores.length;
+      db.stores = db.stores.filter((s) => s.id !== storeId);
+      db.products = db.products.filter((p) => p.storeId !== storeId);
+      db.storeCategories = db.storeCategories.filter(
+        (c) => c.storeId !== storeId
+      );
+      db.couriers = db.couriers.filter((c) => c.storeId !== storeId);
+      db.coupons = db.coupons.filter((c) => c.storeId !== storeId);
+      db.orders = db.orders.filter((o) => o.storeId !== storeId);
+      db.emailLogs = db.emailLogs.filter((e) => e.storeId !== storeId);
+      return db.stores.length < before;
     });
   },
 };
@@ -1739,6 +1861,22 @@ export const ordersRepo = {
       return attached[0];
     }
     return readDatabase().orders.find((o) => o.id === id);
+  },
+
+  async listAllForAdmin(limit = 50): Promise<Order[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT * FROM orders ORDER BY created_at DESC LIMIT ?",
+        [limit]
+      );
+      return attachOrderItems(rows);
+    }
+
+    return readDatabase()
+      .orders.slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
   },
 
   async listByStore(storeId: string): Promise<Order[]> {

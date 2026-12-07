@@ -8,8 +8,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Clock, MapPin, Star } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { STORE_CATEGORIES, formatBRL, getCategoryMeta } from "@/lib/format";
+import { STORE_CATEGORIES, formatBRL, getStoreLogoUrl } from "@/lib/format";
 import { storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
@@ -114,9 +113,7 @@ export default async function StoresDirectoryPage({
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {stores.map((store) => {
-              const catMeta = getCategoryMeta(store.category);
-              return (
+            {stores.map((store) => (
                 <article
                   key={store.id}
                   className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition hover:border-emerald-300"
@@ -124,11 +121,12 @@ export default async function StoresDirectoryPage({
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3">
-                        <span
-                          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${catMeta.accentBg} ${catMeta.accentText}`}
-                        >
-                          <CategoryIcon iconKey={catMeta.iconKey} className="h-6 w-6" />
-                        </span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={getStoreLogoUrl(store)}
+                          alt={store.name}
+                          className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
+                        />
                         <div>
                           <h2 className="font-display text-base font-extrabold text-[#1E293B]">
                             {store.name}
@@ -180,8 +178,7 @@ export default async function StoresDirectoryPage({
                     </Link>
                   </div>
                 </article>
-              );
-            })}
+            ))}
           </div>
         )}
       </div>

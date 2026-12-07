@@ -14,7 +14,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, Flame, Sparkles } from "lucide-react";
 import type { Store } from "@/types/domain";
-import { formatBRL } from "@/lib/format";
+import { formatBRL, getStoreLogoUrl } from "@/lib/format";
 
 export function HomeBannerCarousel({
   featuredStore,
@@ -22,10 +22,11 @@ export function HomeBannerCarousel({
   featuredStore?: Store;
 }) {
   const brandColor = featuredStore?.brandColor || "#1B6B44";
+  const storeLogo = featuredStore ? getStoreLogoUrl(featuredStore) : "";
 
   return (
-    <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:grid md:grid-cols-2 md:overflow-visible md:px-0">
-      {/* CARD 1 — Loja em Destaque (mesmas proporções do protótipo, com cor/capa/logo da loja) */}
+    <div className="no-scrollbar flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 md:grid md:grid-cols-2 md:overflow-visible md:px-0">
+      {/* CARD 1 — Loja em Destaque (respiro alinhado com Categorias + logo ao lado do nome) */}
       {featuredStore && (
         <Link
           href={`/loja/${featuredStore.slug}`}
@@ -54,14 +55,12 @@ export function HomeBannerCarousel({
           </div>
 
           <div className="relative my-1.5 flex items-center gap-3">
-            {featuredStore.logoUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={featuredStore.logoUrl}
-                alt={featuredStore.name}
-                className="h-11 w-11 shrink-0 rounded-xl border border-white/80 bg-white object-cover shadow-xs"
-              />
-            )}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={storeLogo}
+              alt={featuredStore.name}
+              className="h-11 w-11 shrink-0 rounded-xl border border-white/80 bg-white object-cover shadow-xs"
+            />
             <div className="min-w-0">
               <h2 className="truncate font-display text-lg font-extrabold leading-tight">
                 {featuredStore.name}

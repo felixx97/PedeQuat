@@ -1,6 +1,6 @@
 /**
  * =============================================================================
- * src/app/admin/page.tsx — Página do Painel de Aprovação Exclusivo do Admin
+ * src/app/admin/page.tsx — Central Mestre do Administrador (Super-Admin)
  * =============================================================================
  * Valida no servidor se o usuário logado tem papel `ADMIN` E e-mail igual ao
  * configurado em `ADMIN_APPROVAL_EMAIL`. Qualquer outra conta é bloqueada.
@@ -11,7 +11,13 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AdminApprovalClient } from "@/components/admin/AdminApprovalClient";
 import { getCurrentUser } from "@/lib/auth/guards";
 import { getAdminApprovalEmail } from "@/lib/auth/session";
-import { citiesRepo, emailsRepo, storesRepo } from "@/lib/repositories";
+import {
+  citiesRepo,
+  emailsRepo,
+  ordersRepo,
+  storesRepo,
+  usersRepo,
+} from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
 
@@ -27,11 +33,14 @@ export default async function AdminPage() {
     redirect("/");
   }
 
-  const [initialStores, cities, emailLogs] = await Promise.all([
-    storesRepo.listAllForAdmin(),
-    citiesRepo.listAll(),
-    emailsRepo.listAll(),
-  ]);
+  const [initialStores, cities, emailLogs, users, recentOrders] =
+    await Promise.all([
+      storesRepo.listAllForAdmin(),
+      citiesRepo.listAll(),
+      emailsRepo.listAll(),
+      usersRepo.listAllPublic(),
+      ordersRepo.listAllForAdmin(50),
+    ]);
 
   return (
     <AppShell hideFloatingCart>
@@ -40,6 +49,8 @@ export default async function AdminPage() {
         initialStores={initialStores}
         cities={cities}
         emailLogs={emailLogs}
+        initialUsers={users}
+        recentOrders={recentOrders}
       />
     </AppShell>
   );

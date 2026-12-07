@@ -32,7 +32,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { Order, Product, Store } from "@/types/domain";
-import { formatBRL, formatTimeBR } from "@/lib/format";
+import { formatBRL, formatTimeBR, getStoreLogoUrl } from "@/lib/format";
 
 export function MerchantDashboardClient({
   initialStore,
@@ -91,21 +91,12 @@ export function MerchantDashboardClient({
       {/* Cartão superior da loja + Toggle Loja Aberta (Figura 7) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-3">
-          {store.logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={store.logoUrl}
-              alt={store.name}
-              className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 object-cover"
-            />
-          ) : (
-            <div
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl font-display text-lg font-extrabold text-white"
-              style={{ backgroundColor: store.brandColor || "#1B6B44" }}
-            >
-              {store.name.slice(0, 2).toUpperCase()}
-            </div>
-          )}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={getStoreLogoUrl(store)}
+            alt={store.name}
+            className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 bg-white object-cover"
+          />
           <div className="min-w-0 flex-1">
             <h1 className="flex items-center gap-1.5 font-display text-lg font-extrabold text-[#1E293B]">
               <span className="truncate">{store.name}</span>
