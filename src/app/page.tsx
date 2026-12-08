@@ -19,7 +19,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { HomeBannerCarousel } from "@/components/storefront/HomeBannerCarousel";
 import { HomeCategories } from "@/components/storefront/HomeCategories";
 import { ProductCard } from "@/components/storefront/ProductCard";
-import { getStoreLogoUrl } from "@/lib/format";
+import { evaluateStoreOpenStatus, getStoreLogoUrl } from "@/lib/format";
 import { productsRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
@@ -209,7 +209,9 @@ export default async function HomePage() {
             </div>
 
             <div className="grid gap-3 md:grid-cols-2">
-              {neighborhoodStores.map((store) => (
+              {neighborhoodStores.map((store) => {
+                const status = evaluateStoreOpenStatus(store);
+                return (
                 <Link
                   key={store.id}
                   href={`/loja/${store.slug}`}
@@ -229,12 +231,12 @@ export default async function HomePage() {
                         </h3>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            store.isOpen
+                            status.isOpenNow
                               ? "bg-emerald-50 text-[#1B6B44]"
                               : "bg-rose-50 text-rose-700"
                           }`}
                         >
-                          {store.isOpen ? "Aberto" : "Fechado"}
+                          {status.shortLabel}
                         </span>
                       </div>
                       <p className="truncate text-xs text-slate-500">
@@ -256,7 +258,8 @@ export default async function HomePage() {
                   </div>
                   <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
                 </Link>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

@@ -8,7 +8,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Clock, MapPin, Star } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { STORE_CATEGORIES, formatBRL, getStoreLogoUrl } from "@/lib/format";
+import {
+  STORE_CATEGORIES,
+  evaluateStoreOpenStatus,
+  formatBRL,
+  getStoreLogoUrl,
+} from "@/lib/format";
 import { storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
@@ -113,7 +118,9 @@ export default async function StoresDirectoryPage({
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {stores.map((store) => (
+            {stores.map((store) => {
+              const openStatus = evaluateStoreOpenStatus(store);
+              return (
                 <article
                   key={store.id}
                   className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition hover:border-emerald-300"
@@ -139,12 +146,12 @@ export default async function StoresDirectoryPage({
                       </div>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-0.5 font-display text-[11px] font-bold ${
-                          store.isOpen
+                          openStatus.isOpenNow
                             ? "bg-emerald-100 text-[#1B6B44]"
                             : "bg-rose-100 text-rose-700"
                         }`}
                       >
-                        {store.isOpen ? "Aberto" : "Fechado"}
+                        {openStatus.shortLabel}
                       </span>
                     </div>
 
@@ -161,7 +168,7 @@ export default async function StoresDirectoryPage({
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5 text-slate-400" />
-                        {store.estimatedTimeMin}–{store.estimatedTimeMax} min
+                        {store.openingHours}
                       </span>
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 font-display text-[11px] font-bold text-amber-900">
                         {store.deliveryFeeCents === 0
@@ -178,7 +185,8 @@ export default async function StoresDirectoryPage({
                     </Link>
                   </div>
                 </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

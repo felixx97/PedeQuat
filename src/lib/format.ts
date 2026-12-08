@@ -178,6 +178,138 @@ export function getStoreLogoUrl(store: {
   return `/brand/segments/${slug}.svg`;
 }
 
+/**
+ * =============================================================================
+ * Motor de Horário Real de Funcionamento (Fuso de Quatipuru - PA: America/Belem)
+ * =============================================================================
+ * Interpreta o texto de horário da loja (ex.: "07:00 às 20:00", "18h às 02h" ou
+ * "24 horas") e compara com o relógio real de Quatipuru (UTC-3), garantindo que
+ * nenhuma loja apareça como "Aberta" de madrugada fora do seu expediente.
+ */
+export function parseOpeningHours(openingHours?: string): {
+  is24h: boolean;
+  openTime: string;
+  closeTime: string;
+  openMinutes: number;
+  closeMinutes: number;
+} | null {
+  if (!openingHours) return null;
+  const raw = openingHours.trim().toLowerCase();
+  if (/24\s*h|24\s*horas/.test(raw)) {
+    return {
+      is24h: true,
+      openTime: "00:00",
+      closeTime: "23:59",
+      openMinutes: 0,
+      closeMinutes: 24 * 60,
+    };
+  }
+
+  // Aceita formatos: "07:00 às 20:00", "07:00 - 20:00", "7h às 20h", "07h30 a 21h30"
+  const match = raw.match(
+    /(\d{1,2})(?:[:h](\d{2}))?\s*(?:às|as|a|-|–|ate|até)\s*(\d{1,2})(?:[:h](\d{2}))?/
+  );
+  if (!match) return null;
+
+  const openH = Math.min(23, Math.max(0, Number(match[1])));
+  const openM = Math.min(59, Math.max(0, Number(match[2] ?? "0")));
+  const closeH = Math.min(23, Math.max(0, Number(match[3])));
+  const closeM = Math.min(59, Math.max(0, Number(match[4] ?? "0")));
+
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    is24h: false,
+    openTime: `${pad(openH)}:${pad(openM)}`,
+    closeTime: `${pad(closeH)}:${pad(closeM)}`,
+    openMinutes: openH * 60 + openM,
+    closeMinutes: closeH * 60 + closeM,
+  };
+}
+
+/** Formata horários estruturados para o padrão salvo no banco ("07:00 às 20:00" ou "24 horas"). */
+export function formatOpeningHoursRange(
+  openTime: string,
+  closeTime: string,
+  is24h = false
+): string {
+  if (is24h) return "24 horas";
+  return `${openTime || "07:00"} às ${closeTime || "20:00"}`;
+}
+
+/** Retorna os minutos atuais no relógio de Quatipuru - PA (America/Belem, UTC-3). */
+function getCurrentMinutesInQuatipuru(now = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Belem",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  return (hour % 24) * 60 + minute;
+}
+
+/**
+ * Avalia se a loja está realmente aberta agora, combinando:
+ * 1) Chave manual do lojista (`store.isOpen`)
+ * 2) Horário de funcionamento configurado (`store.openingHours`) no fuso de Quatipuru.
+ */
+export function evaluateStoreOpenStatus(
+  store: { isOpen: boolean; openingHours: string },
+  now = new Date()
+): {
+  isOpenNow: boolean;
+  reason: "OPEN" | "CLOSED_BY_HOURS" | "CLOSED_MANUALLY";
+  shortLabel: string;
+  fullLabel: string;
+  opensAt?: string;
+} {
+  if (!store.isOpen) {
+    return {
+      isOpenNow: false,
+      reason: "CLOSED_MANUALLY",
+      shortLabel: "Fechado",
+      fullLabel: "Fechado no momento",
+    };
+  }
+
+  const parsed = parseOpeningHours(store.openingHours);
+  if (!parsed || parsed.is24h) {
+    return {
+      isOpenNow: true,
+      reason: "OPEN",
+      shortLabel: parsed?.is24h ? "Aberto 24h" : "Aberto",
+      fullLabel: "Aberto para pedidos",
+    };
+  }
+
+  const currentMinutes = getCurrentMinutesInQuatipuru(now);
+  const isWithin =
+    parsed.openMinutes <= parsed.closeMinutes
+      ? currentMinutes >= parsed.openMinutes &&
+        currentMinutes < parsed.closeMinutes
+      : // Horário que cruza a meia-noite (ex.: lanchonete 18:00 às 02:00)
+        currentMinutes >= parsed.openMinutes ||
+        currentMinutes < parsed.closeMinutes;
+
+  if (!isWithin) {
+    return {
+      isOpenNow: false,
+      reason: "CLOSED_BY_HOURS",
+      shortLabel: `Fechado • Abre ${parsed.openTime}`,
+      fullLabel: `Fechado • Abre às ${parsed.openTime}`,
+      opensAt: parsed.openTime,
+    };
+  }
+
+  return {
+    isOpenNow: true,
+    reason: "OPEN",
+    shortLabel: "Aberto",
+    fullLabel: "Aberto para pedidos",
+  };
+}
+
 /** Rótulos humanos para o status do pedido (RF08 — linguagem simples). */
 export const ORDER_STATUS_META: Record<
   OrderStatus,

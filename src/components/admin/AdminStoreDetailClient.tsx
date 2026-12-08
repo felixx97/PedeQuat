@@ -53,7 +53,9 @@ import {
   STORE_CATEGORIES,
   formatBRL,
   formatDateTimeBR,
+  formatOpeningHoursRange,
   getStoreLogoUrl,
+  parseOpeningHours,
 } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
 
@@ -117,7 +119,8 @@ export function AdminStoreDetailClient({
   const [couriers, setCouriers] = useState<Courier[]>(initialCouriers);
   const [coupons, setCoupons] = useState<Coupon[]>(initialCoupons);
 
-  // Form de configurações da loja
+  // Form de configurações da loja (com seletor estruturado de horário)
+  const parsedHours = parseOpeningHours(initialStore.openingHours);
   const [form, setForm] = useState({
     name: initialStore.name,
     category: initialStore.category,
@@ -127,6 +130,9 @@ export function AdminStoreDetailClient({
     whatsapp: initialStore.whatsapp,
     pixKey: initialStore.pixKey,
     openingHours: initialStore.openingHours,
+    openTime: parsedHours?.openTime ?? "07:00",
+    closeTime: parsedHours?.closeTime ?? "20:00",
+    is24h: parsedHours?.is24h ?? false,
     deliveryFeeReais: (initialStore.deliveryFeeCents / 100)
       .toFixed(2)
       .replace(".", ","),
@@ -223,7 +229,11 @@ export function AdminStoreDetailClient({
           neighborhood: form.neighborhood,
           whatsapp: form.whatsapp,
           pixKey: form.pixKey,
-          openingHours: form.openingHours,
+          openingHours: formatOpeningHoursRange(
+            form.openTime,
+            form.closeTime,
+            form.is24h
+          ),
           deliveryFeeCents,
           isOpen: form.isOpen,
           status: form.status,
@@ -743,18 +753,53 @@ export function AdminStoreDetailClient({
                 className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 font-mono text-sm"
               />
             </div>
-            <div>
-              <label className="text-xs font-bold text-slate-600">
-                Horário de Funcionamento
-              </label>
-              <input
-                type="text"
-                value={form.openingHours}
-                onChange={(e) =>
-                  setForm({ ...form, openingHours: e.target.value })
-                }
-                className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-sm"
-              />
+            <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-[#F9FAF8] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-700">
+                  Horário de Funcionamento (controla Aberto/Fechado automático)
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.is24h}
+                    onChange={(e) =>
+                      setForm({ ...form, is24h: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-[#1B6B44]"
+                  />
+                  24 horas
+                </label>
+              </div>
+              {!form.is24h && (
+                <div className="mt-2.5 grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-500">
+                      Abre às
+                    </label>
+                    <input
+                      type="time"
+                      value={form.openTime}
+                      onChange={(e) =>
+                        setForm({ ...form, openTime: e.target.value })
+                      }
+                      className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-500">
+                      Fecha às
+                    </label>
+                    <input
+                      type="time"
+                      value={form.closeTime}
+                      onChange={(e) =>
+                        setForm({ ...form, closeTime: e.target.value })
+                      }
+                      className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">

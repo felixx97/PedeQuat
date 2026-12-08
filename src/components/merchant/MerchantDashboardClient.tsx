@@ -32,7 +32,12 @@ import {
   Wallet,
 } from "lucide-react";
 import type { Order, Product, Store } from "@/types/domain";
-import { formatBRL, formatTimeBR, getStoreLogoUrl } from "@/lib/format";
+import {
+  evaluateStoreOpenStatus,
+  formatBRL,
+  formatTimeBR,
+  getStoreLogoUrl,
+} from "@/lib/format";
 
 export function MerchantDashboardClient({
   initialStore,
@@ -85,6 +90,7 @@ export function MerchantDashboardClient({
   };
 
   const latestPending = pendingOrders[0];
+  const openStatus = evaluateStoreOpenStatus(store);
 
   return (
     <div className="space-y-5">
@@ -120,16 +126,20 @@ export function MerchantDashboardClient({
             <p className="flex items-center gap-2 font-display text-sm font-extrabold text-[#1E293B]">
               <span
                 className={`h-2.5 w-2.5 rounded-full ${
-                  store.isOpen ? "bg-[#1B6B44]" : "bg-rose-500"
+                  openStatus.isOpenNow ? "bg-[#1B6B44]" : "bg-rose-500"
                 }`}
               />
-              {store.isOpen
-                ? "Loja Aberta para Pedidos"
-                : "Loja Fechada no Momento"}
+              {openStatus.isOpenNow
+                ? "Loja Aberta Agora"
+                : openStatus.reason === "CLOSED_BY_HOURS"
+                ? `Fechada pelo horário (${store.openingHours})`
+                : "Loja Fechada Manualmente"}
             </p>
             <p className="text-xs text-slate-500">
-              {store.isOpen
-                ? `Recebendo compras hoje • ${store.openingHours}`
+              {openStatus.isOpenNow
+                ? `Recebendo pedidos • Horário: ${store.openingHours}`
+                : openStatus.reason === "CLOSED_BY_HOURS"
+                ? `Chave ligada: reabre automaticamente às ${openStatus.opensAt ?? "horário comercial"} (hora de Quatipuru)`
                 : "Clientes veem o catálogo, mas não conseguem finalizar pedidos"}
             </p>
           </div>

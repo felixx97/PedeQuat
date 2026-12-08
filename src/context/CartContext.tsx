@@ -19,8 +19,10 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import { useAuth } from "@/context/AuthContext";
 
 export interface CartItem {
   productId: string;
@@ -72,12 +74,14 @@ const EMPTY_CART: CartState = {
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const [cart, setCart] = useState<CartState>(EMPTY_CART);
-  const [recentOrderCodes, setRecentOrderCodes] = useState<string[]>(["#1084"]);
+  const [recentOrderCodes, setRecentOrderCodes] = useState<string[]>([]);
   const [pendingSwitch, setPendingSwitch] = useState<PendingStoreSwitch | null>(
     null
   );
   const [hydrated, setHydrated] = useState(false);
+  const prevUserIdRef = useRef<string | null>(user?.id ?? null);
 
   // Carrega sacola e pedidos recentes salvos no aparelho do morador
   useEffect(() => {
@@ -89,7 +93,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const savedOrders = localStorage.getItem(RECENT_ORDERS_KEY);
       if (savedOrders) {
         const parsed = JSON.parse(savedOrders) as string[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           setRecentOrderCodes(parsed);
         }
       }
@@ -99,6 +103,37 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setHydrated(true);
     }
   }, []);
+
+  // Zera sacola e pedidos em cache ao fazer logout
+  useEffect(() => {
+    const handleReset = () => {
+      setCart(EMPTY_CART);
+      setRecentOrderCodes([]);
+      setPendingSwitch(null);
+    };
+    window.addEventListener("pedequat:session-reset", handleReset);
+    return () =>
+      window.removeEventListener("pedequat:session-reset", handleReset);
+  }, []);
+
+  // Se o usuário trocar de uma conta autenticada para outra, zera a sacola anterior
+  useEffect(() => {
+    const currentId = user?.id ?? null;
+    const previousId = prevUserIdRef.current;
+    if (previousId && currentId !== previousId) {
+      setCart(EMPTY_CART);
+      setRecentOrderCodes([]);
+      setPendingSwitch(null);
+      try {
+        localStorage.removeItem(CART_STORAGE_KEY);
+        localStorage.removeItem(RECENT_ORDERS_KEY);
+        localStorage.removeItem("pedequat_quick_customer_v1");
+      } catch {
+        // Ignora
+      }
+    }
+    prevUserIdRef.current = currentId;
+  }, [user?.id]);
 
   // Persiste alterações na sacola
   useEffect(() => {

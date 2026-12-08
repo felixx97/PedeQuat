@@ -34,7 +34,11 @@ import type {
   UserRecord,
 } from "@/types/domain";
 import { normalizeCatalogName } from "@/data/seed";
-import { getEffectivePriceCents, slugify } from "@/lib/format";
+import {
+  evaluateStoreOpenStatus,
+  getEffectivePriceCents,
+  slugify,
+} from "@/lib/format";
 import {
   mutateDatabase,
   readDatabase,
@@ -587,7 +591,7 @@ export const storesRepo = {
       stores = stores.filter((s) => s.category === filters.category);
     }
     if (filters?.onlyOpen) {
-      stores = stores.filter((s) => s.isOpen);
+      stores = stores.filter((s) => evaluateStoreOpenStatus(s).isOpenNow);
     }
     if (filters?.onlyFreeDelivery) {
       stores = stores.filter((s) => s.deliveryFeeCents === 0);
@@ -2030,10 +2034,14 @@ export const ordersRepo = {
         }
         const store = mapStore(storeRows[0]);
 
-        if (!store.isOpen) {
+        const openStatus = evaluateStoreOpenStatus(store);
+        if (!openStatus.isOpenNow) {
           await conn.rollback();
           return {
-            error: `${store.name} está fechada para novos pedidos no momento.`,
+            error:
+              openStatus.reason === "CLOSED_BY_HOURS"
+                ? `${store.name} está fora do horário de funcionamento (${store.openingHours}).`
+                : `${store.name} está fechada para novos pedidos no momento.`,
           };
         }
         if (input.fulfillmentType === "DELIVERY" && !store.acceptsDelivery) {
@@ -2228,9 +2236,13 @@ export const ordersRepo = {
       if (!store) {
         return { error: "Loja não encontrada ou ainda não aprovada." };
       }
-      if (!store.isOpen) {
+      const openStatus = evaluateStoreOpenStatus(store);
+      if (!openStatus.isOpenNow) {
         return {
-          error: `${store.name} está fechada para novos pedidos no momento.`,
+          error:
+            openStatus.reason === "CLOSED_BY_HOURS"
+              ? `${store.name} está fora do horário de funcionamento (${store.openingHours}).`
+              : `${store.name} está fechada para novos pedidos no momento.`,
         };
       }
 

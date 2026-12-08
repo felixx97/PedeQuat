@@ -50,6 +50,16 @@ export function AuthProvider({
 
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    // Limpa sacola, histórico local e dados salvos de checkout ao sair da conta
+    // (boa prática de privacidade: impede vazamento de sacola entre contas)
+    try {
+      localStorage.removeItem("pedequat_cart_v1");
+      localStorage.removeItem("pedequat_recent_orders_v1");
+      localStorage.removeItem("pedequat_quick_customer_v1");
+    } catch {
+      // Ignora caso localStorage esteja indisponível
+    }
+    window.dispatchEvent(new Event("pedequat:session-reset"));
     setUser(null);
   }, []);
 

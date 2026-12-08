@@ -23,7 +23,11 @@ import {
   X,
 } from "lucide-react";
 import type { Product, Store, StoreCategorySlug } from "@/types/domain";
-import { STORE_CATEGORIES, getStoreLogoUrl } from "@/lib/format";
+import {
+  STORE_CATEGORIES,
+  evaluateStoreOpenStatus,
+  getStoreLogoUrl,
+} from "@/lib/format";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProductCard } from "@/components/storefront/ProductCard";
 
@@ -119,7 +123,7 @@ export function SearchClient({
   const filteredStores = useMemo(() => {
     const q = query.trim().toLowerCase();
     return initialStores.filter((store) => {
-      if (onlyOpen && !store.isOpen) return false;
+      if (onlyOpen && !evaluateStoreOpenStatus(store).isOpenNow) return false;
       if (
         activeFilter !== "tudo" &&
         activeFilter !== "lojas" &&

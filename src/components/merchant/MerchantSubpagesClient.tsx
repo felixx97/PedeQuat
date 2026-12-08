@@ -32,7 +32,12 @@ import type {
   Store,
   StoreSectionCategory,
 } from "@/types/domain";
-import { formatBRL, getStoreLogoUrl } from "@/lib/format";
+import {
+  formatBRL,
+  formatOpeningHoursRange,
+  getStoreLogoUrl,
+  parseOpeningHours,
+} from "@/lib/format";
 
 export function CategoriesManager({
   initialCategories,
@@ -164,6 +169,7 @@ async function compressStoreImage(file: File, maxDim: number): Promise<Blob> {
 }
 
 export function StoreSettingsManager({ initialStore }: { initialStore: Store }) {
+  const initialParsedHours = parseOpeningHours(initialStore.openingHours);
   const [form, setForm] = useState({
     name: initialStore.name,
     description: initialStore.description,
@@ -172,6 +178,9 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
     whatsapp: initialStore.whatsapp,
     pixKey: initialStore.pixKey,
     openingHours: initialStore.openingHours,
+    openTime: initialParsedHours?.openTime ?? "07:00",
+    closeTime: initialParsedHours?.closeTime ?? "20:00",
+    is24h: initialParsedHours?.is24h ?? false,
     deliveryFeeReais: (initialStore.deliveryFeeCents / 100)
       .toFixed(2)
       .replace(".", ","),
@@ -259,7 +268,11 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
           neighborhood: form.neighborhood,
           whatsapp: form.whatsapp,
           pixKey: form.pixKey,
-          openingHours: form.openingHours,
+          openingHours: formatOpeningHoursRange(
+            form.openTime,
+            form.closeTime,
+            form.is24h
+          ),
           deliveryFeeCents,
           estimatedTimeMin: Number(form.estimatedTimeMin) || 20,
           estimatedTimeMax: Number(form.estimatedTimeMax) || 35,
@@ -550,17 +563,60 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
             className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm outline-none focus:border-[#1B6B44]"
           />
         </div>
-        <div>
-          <label className="text-xs font-bold text-slate-600">
-            Horário de Funcionamento
-          </label>
-          <input
-            type="text"
-            required
-            value={form.openingHours}
-            onChange={(e) => setForm({ ...form, openingHours: e.target.value })}
-            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44]"
-          />
+        <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-[#F9FAF8] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <label className="text-xs font-bold text-slate-700">
+                Horário Real de Funcionamento (Fuso Quatipuru - PA)
+              </label>
+              <p className="text-[11px] text-slate-500">
+                Fora deste horário a loja muda automaticamente para &quot;Fechado&quot;.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.is24h}
+                onChange={(e) =>
+                  setForm({ ...form, is24h: e.target.checked })
+                }
+                className="h-4 w-4 accent-[#1B6B44]"
+              />
+              Funciona 24h
+            </label>
+          </div>
+          {!form.is24h && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">
+                  Abre às
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={form.openTime}
+                  onChange={(e) =>
+                    setForm({ ...form, openTime: e.target.value })
+                  }
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm outline-none focus:border-[#1B6B44]"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">
+                  Fecha às
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={form.closeTime}
+                  onChange={(e) =>
+                    setForm({ ...form, closeTime: e.target.value })
+                  }
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm outline-none focus:border-[#1B6B44]"
+                />
+              </div>
+            </div>
+          )}
         </div>
         <div>
           <label className="text-xs font-bold text-slate-600">

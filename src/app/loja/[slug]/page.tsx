@@ -23,6 +23,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { StoreDetailClient } from "@/components/storefront/StoreDetailClient";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import {
+  evaluateStoreOpenStatus,
   formatBRL,
   getCategoryMeta,
   getStoreLogoUrl,
@@ -66,6 +67,7 @@ export default async function StorePage({
   ]);
   const catMeta = getCategoryMeta(store.category);
   const brandColor = store.brandColor || "#1B6B44";
+  const openStatus = evaluateStoreOpenStatus(store);
   const scheduleNote =
     store.deliveryScheduleNote ||
     "Faça seu pedido 24h • Entregas realizadas em horário comercial";
@@ -135,12 +137,12 @@ export default async function StorePage({
               </span>
               <span
                 className={`rounded-full px-3 py-1 font-display text-xs font-extrabold ${
-                  store.isOpen
+                  openStatus.isOpenNow
                     ? "bg-[#F59E0B] text-slate-900"
                     : "bg-rose-500 text-white"
                 }`}
               >
-                {store.isOpen ? "Aberto para pedidos" : "Fechado no momento"}
+                {openStatus.fullLabel}
               </span>
             </div>
 
