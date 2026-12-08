@@ -36,10 +36,16 @@ export const metadata: Metadata = {
     "marketplace comunitário",
     "pedir comida sem baixar app",
   ],
-  manifest: "/manifest.webmanifest",
+  manifest: "/manifest.webmanifest?v=3",
   icons: {
-    icon: "/brand/logo-pedequat.jpg",
-    apple: "/brand/logo-pedequat.jpg",
+    icon: [
+      { url: "/brand/app-icon-192.png?v=3", sizes: "192x192", type: "image/png" },
+      { url: "/brand/app-icon-512.png?v=3", sizes: "512x512", type: "image/png" },
+    ],
+    shortcut: "/brand/app-icon-192.png?v=3",
+    apple: [
+      { url: "/brand/apple-touch-icon.png?v=3", sizes: "180x180", type: "image/png" },
+    ],
   },
   openGraph: {
     type: "website",
