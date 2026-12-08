@@ -26,6 +26,7 @@ export default async function PendingMerchantApprovalPage() {
   }
 
   const isRejected = store?.status === "REJECTED";
+  const isDisabled = store?.status === "DISABLED";
 
   return (
     <AppShell>
@@ -33,12 +34,12 @@ export default async function PendingMerchantApprovalPage() {
         <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
           <div
             className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl ${
-              isRejected
+              isRejected || isDisabled
                 ? "bg-rose-50 text-rose-600"
                 : "bg-amber-50 text-[#F59E0B]"
             }`}
           >
-            {isRejected ? (
+            {isRejected || isDisabled ? (
               <ShieldAlert className="h-8 w-8" />
             ) : (
               <Clock className="h-8 w-8" />
@@ -46,13 +47,25 @@ export default async function PendingMerchantApprovalPage() {
           </div>
 
           <h1 className="mt-4 font-display text-2xl font-extrabold text-[#1E293B]">
-            {isRejected
+            {isDisabled
+              ? "Loja temporariamente desativada"
+              : isRejected
               ? "Solicitação não aprovada"
               : "Seu comércio está em análise"}
           </h1>
 
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            {isRejected ? (
+            {isDisabled ? (
+              <>
+                A loja <strong>{store?.name ?? "sua loja"}</strong> foi
+                desativada temporariamente pela administração do PedeQuat.
+                {store?.rejectionReason && (
+                  <span className="mt-2 block rounded-xl bg-slate-100 p-3 text-xs font-semibold text-slate-700">
+                    Observação: {store.rejectionReason}
+                  </span>
+                )}
+              </>
+            ) : isRejected ? (
               <>
                 A solicitação de{" "}
                 <strong>{store?.name ?? "sua loja"}</strong> não foi aprovada

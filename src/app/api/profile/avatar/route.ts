@@ -8,7 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/guards";
-import { mediaRepo, usersRepo } from "@/lib/repositories";
+import { mediaRepo, storesRepo, usersRepo } from "@/lib/repositories";
 
 const ALLOWED_TYPES = new Set(["image/webp", "image/jpeg", "image/png"]);
 const MAX_BYTES = 450 * 1024; // 450 KB
@@ -55,6 +55,15 @@ export async function POST(request: Request) {
   const updatedUser = await usersRepo.updateProfile(user.id, {
     avatarUrl: saved.url,
   });
+
+  // Se o usuário for um lojista, sincroniza a foto também como logo da loja
+  // para refletir automaticamente nos banners, buscas e perfil da loja!
+  if (user.role === "MERCHANT") {
+    const ownedStore = await storesRepo.findByOwnerId(user.id);
+    if (ownedStore) {
+      await storesRepo.updateSettings(ownedStore.id, { logoUrl: saved.url });
+    }
+  }
 
   return NextResponse.json(
     { url: saved.url, sizeBytes: saved.sizeBytes, user: updatedUser },

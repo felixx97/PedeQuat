@@ -38,8 +38,8 @@ export const metadata: Metadata = {
   ],
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: "/brand/icon-pedequat.svg",
-    apple: "/brand/icon-pedequat.svg",
+    icon: "/brand/logo-pedequat.jpg",
+    apple: "/brand/logo-pedequat.jpg",
   },
   openGraph: {
     type: "website",

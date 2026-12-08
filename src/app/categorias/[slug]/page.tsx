@@ -12,7 +12,7 @@ import { ArrowLeft, ChevronRight, Star } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProductCard } from "@/components/storefront/ProductCard";
-import { getCategoryMeta } from "@/lib/format";
+import { getCategoryMeta, getStoreLogoUrl } from "@/lib/format";
 import { productsRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
@@ -79,20 +79,30 @@ export default async function CategoryPage({
                 <Link
                   key={store.id}
                   href={`/loja/${store.slug}`}
-                  className="flex items-center justify-between rounded-2xl border border-slate-100 bg-white p-4 shadow-xs hover:border-emerald-300"
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-xs hover:border-emerald-300"
                 >
-                  <div>
-                    <p className="font-display text-sm font-extrabold text-[#1E293B]">
-                      {store.name}
-                    </p>
-                    <p className="text-xs text-slate-500">{store.shortTagline}</p>
-                    <p className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-amber-600">
-                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                      {store.rating.toFixed(1)} • {store.estimatedTimeMin}–
-                      {store.estimatedTimeMax} min
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={getStoreLogoUrl(store)}
+                      alt={store.name}
+                      className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate font-display text-sm font-extrabold text-[#1E293B]">
+                        {store.name}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">
+                        {store.shortTagline}
+                      </p>
+                      <p className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-amber-600">
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                        {store.rating.toFixed(1)} • {store.estimatedTimeMin}–
+                        {store.estimatedTimeMax} min
+                      </p>
+                    </div>
                   </div>
-                  <ChevronRight className="h-5 w-5 text-slate-400" />
+                  <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
                 </Link>
               ))}
             </div>

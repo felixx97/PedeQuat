@@ -26,6 +26,7 @@ enum StoreApprovalStatus {
   PENDING
   APPROVED
   REJECTED
+  DISABLED
 }
 
 enum ProductUnitType {

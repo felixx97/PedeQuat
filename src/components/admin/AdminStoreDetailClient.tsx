@@ -28,6 +28,8 @@ import {
   Loader2,
   Package,
   Palette,
+  PauseCircle,
+  PlayCircle,
   Plus,
   Save,
   Settings,
@@ -243,6 +245,30 @@ export function AdminStoreDetailClient({
     }
   };
 
+  const handleQuickToggleStatus = async () => {
+    const nextStatus = store.status === "APPROVED" ? "DISABLED" : "APPROVED";
+    setSavingStore(true);
+    try {
+      const res = await fetch(`/api/admin/stores/${store.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setStore(data.store);
+        setForm((prev) => ({
+          ...prev,
+          status: data.store.status,
+          isOpen: data.store.isOpen,
+        }));
+        setStoreSaved(true);
+      }
+    } finally {
+      setSavingStore(false);
+    }
+  };
+
   const handleDeleteStore = async () => {
     const ok = window.confirm(
       `APAGAR COMPLETAMENTE a loja "${store.name}" e todos os seus produtos, categorias e pedidos?`
@@ -422,11 +448,33 @@ export function AdminStoreDetailClient({
           Voltar ao Painel Mestre
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={savingStore}
+            onClick={handleQuickToggleStatus}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition ${
+              store.status === "APPROVED"
+                ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                : "border-emerald-200 bg-emerald-50 text-[#1B6B44] hover:bg-emerald-100"
+            }`}
+          >
+            {store.status === "APPROVED" ? (
+              <>
+                <PauseCircle className="h-3.5 w-3.5" />
+                Desativar loja
+              </>
+            ) : (
+              <>
+                <PlayCircle className="h-3.5 w-3.5" />
+                Reativar loja
+              </>
+            )}
+          </button>
           <Link
             href={`/loja/${store.slug}`}
             target="_blank"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 font-display text-xs font-bold text-[#1B6B44]"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
             Ver vitrine
             <ExternalLink className="h-3.5 w-3.5" />
@@ -434,10 +482,10 @@ export function AdminStoreDetailClient({
           <button
             type="button"
             onClick={handleDeleteStore}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 font-display text-xs font-bold text-rose-700 hover:bg-rose-100"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Apagar loja
+            Excluir
           </button>
         </div>
       </div>
@@ -776,8 +824,9 @@ export function AdminStoreDetailClient({
                 }
                 className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-sm"
               >
-                <option value="APPROVED">Aprovada (visível)</option>
-                <option value="PENDING">Pendente</option>
+                <option value="APPROVED">Ativa (visível na vitrine)</option>
+                <option value="DISABLED">Desativada (pausada pelo admin)</option>
+                <option value="PENDING">Pendente de aprovação</option>
                 <option value="REJECTED">Recusada (oculta)</option>
               </select>
             </div>

@@ -12,12 +12,14 @@ import {
   ChevronRight,
   Search,
   SlidersHorizontal,
+  Star,
   Store as StoreIcon,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { HomeBannerCarousel } from "@/components/storefront/HomeBannerCarousel";
 import { HomeCategories } from "@/components/storefront/HomeCategories";
 import { ProductCard } from "@/components/storefront/ProductCard";
+import { getStoreLogoUrl } from "@/lib/format";
 import { productsRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +40,11 @@ export default async function HomePage() {
   const dairyAndDeli = allPublicProducts
     .filter((p) => p.categoryName === "Frios, Queijos & Laticínios")
     .slice(0, 4);
+
+  // Lista dinâmica das demais lojas ativas no banco (se sobrar só a principal, exibe ela também)
+  const otherStores = stores.filter((s) => s.id !== primaryStore?.id);
+  const neighborhoodStores =
+    otherStores.length > 0 ? otherStores.slice(0, 6) : stores;
 
   // Dados estruturados JSON-LD para SEO (Google entende que é um marketplace local de Quatipuru)
   const jsonLd = {
@@ -176,6 +183,79 @@ export default async function HomePage() {
                     slug: item.storeSlug,
                   }}
                 />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Outras Lojas na Vizinhança — lista dinâmica sincronizada com o banco */}
+        {neighborhoodStores.length > 0 && (
+          <section className="px-4 md:px-0">
+            <div className="mb-3 flex items-end justify-between">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-[#1E293B] md:text-lg">
+                  Outras Lojas na Vizinhança
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Lojas com entrega rápida até sua casa
+                </p>
+              </div>
+              <Link
+                href="/lojas"
+                className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
+              >
+                Ver todas
+              </Link>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {neighborhoodStores.map((store) => (
+                <Link
+                  key={store.id}
+                  href={`/loja/${store.slug}`}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition hover:border-emerald-200"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={getStoreLogoUrl(store)}
+                      alt={store.name}
+                      className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="truncate font-display text-sm font-extrabold text-[#1E293B]">
+                          {store.name}
+                        </h3>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            store.isOpen
+                              ? "bg-emerald-50 text-[#1B6B44]"
+                              : "bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          {store.isOpen ? "Aberto" : "Fechado"}
+                        </span>
+                      </div>
+                      <p className="truncate text-xs text-slate-500">
+                        {store.shortTagline}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+                        <span className="inline-flex items-center gap-0.5 text-amber-600">
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                          {store.rating.toFixed(1)}
+                        </span>
+                        <span>•</span>
+                        <span>{store.distanceLabel}</span>
+                        <span>•</span>
+                        <span>
+                          {store.estimatedTimeMin}–{store.estimatedTimeMax} min
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
+                </Link>
               ))}
             </div>
           </section>

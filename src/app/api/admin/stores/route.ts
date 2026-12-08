@@ -13,7 +13,7 @@ import { citiesRepo, emailsRepo, storesRepo } from "@/lib/repositories";
 
 const decisionSchema = z.object({
   storeId: z.string().min(1),
-  status: z.enum(["APPROVED", "REJECTED"]),
+  status: z.enum(["APPROVED", "REJECTED", "DISABLED"]),
   rejectionReason: z.string().trim().max(240).optional(),
 });
 

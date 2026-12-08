@@ -76,6 +76,11 @@ function mapUser(r: RowDataPacket): UserRecord {
 }
 
 function mapStore(r: RowDataPacket): Store {
+  const resolvedLogo =
+    (typeof r.logo_url === "string" && r.logo_url.trim()) ||
+    (typeof r.owner_avatar_url === "string" && r.owner_avatar_url.trim()) ||
+    undefined;
+
   return {
     id: String(r.id),
     ownerId: String(r.owner_id),
@@ -104,7 +109,7 @@ function mapStore(r: RowDataPacket): Store {
     featuredPromoTitle: r.featured_promo_title ?? undefined,
     featuredPromoBadge: r.featured_promo_badge ?? undefined,
     bannerTone: (r.banner_tone as Store["bannerTone"]) ?? "forest",
-    logoUrl: r.logo_url ?? undefined,
+    logoUrl: resolvedLogo,
     bannerUrl: r.banner_url ?? undefined,
     brandColor: r.brand_color ?? undefined,
     deliveryScheduleNote: r.delivery_schedule_note ?? undefined,
@@ -558,12 +563,24 @@ export const storesRepo = {
     let stores: Store[];
     if (isMysqlEnabled()) {
       const pool = await ensureMysqlReady();
+      // Faz LEFT JOIN com users para herdar automaticamente a foto do perfil do lojista
+      // caso a loja ainda não tenha enviado uma logo separada
       const [rows] = await pool.query<RowDataPacket[]>(
-        "SELECT * FROM stores WHERE status = 'APPROVED'"
+        `SELECT s.*, u.avatar_url AS owner_avatar_url
+         FROM stores s
+         LEFT JOIN users u ON u.id = s.owner_id
+         WHERE s.status = 'APPROVED'`
       );
       stores = rows.map(mapStore);
     } else {
-      stores = readDatabase().stores.filter((s) => s.status === "APPROVED");
+      const db = readDatabase();
+      stores = db.stores
+        .filter((s) => s.status === "APPROVED")
+        .map((s) => {
+          if (s.logoUrl) return s;
+          const owner = db.users.find((u) => u.id === s.ownerId);
+          return owner?.avatarUrl ? { ...s, logoUrl: owner.avatarUrl } : s;
+        });
     }
 
     if (filters?.category && filters.category !== "tudo") {
@@ -588,14 +605,14 @@ export const storesRepo = {
     return stores;
   },
 
-  /** Lista todas as lojas (incluindo PENDING e REJECTED) — uso exclusivo do `/admin`. */
+  /** Lista todas as lojas (incluindo PENDING, DISABLED e REJECTED) — uso exclusivo do `/admin`. */
   async listAllForAdmin(): Promise<
     Array<Store & { ownerName: string; ownerEmail: string }>
   > {
     if (isMysqlEnabled()) {
       const pool = await ensureMysqlReady();
       const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT s.*, u.name AS owner_name, u.email AS owner_email
+        `SELECT s.*, u.name AS owner_name, u.email AS owner_email, u.avatar_url AS owner_avatar_url
          FROM stores s
          LEFT JOIN users u ON u.id = s.owner_id
          ORDER BY s.created_at DESC`
@@ -613,6 +630,7 @@ export const storesRepo = {
         const owner = db.users.find((u) => u.id === store.ownerId);
         return {
           ...store,
+          logoUrl: store.logoUrl || owner?.avatarUrl,
           ownerName: owner?.name ?? "Desconhecido",
           ownerEmail: owner?.email ?? "",
         };
@@ -624,36 +642,60 @@ export const storesRepo = {
     if (isMysqlEnabled()) {
       const pool = await ensureMysqlReady();
       const [rows] = await pool.query<RowDataPacket[]>(
-        "SELECT * FROM stores WHERE slug = ? LIMIT 1",
+        `SELECT s.*, u.avatar_url AS owner_avatar_url
+         FROM stores s
+         LEFT JOIN users u ON u.id = s.owner_id
+         WHERE s.slug = ? LIMIT 1`,
         [slug]
       );
       return rows[0] ? mapStore(rows[0]) : undefined;
     }
-    return readDatabase().stores.find((s) => s.slug === slug);
+    const db = readDatabase();
+    const store = db.stores.find((s) => s.slug === slug);
+    if (!store) return undefined;
+    if (store.logoUrl) return store;
+    const owner = db.users.find((u) => u.id === store.ownerId);
+    return owner?.avatarUrl ? { ...store, logoUrl: owner.avatarUrl } : store;
   },
 
   async findById(id: string): Promise<Store | undefined> {
     if (isMysqlEnabled()) {
       const pool = await ensureMysqlReady();
       const [rows] = await pool.query<RowDataPacket[]>(
-        "SELECT * FROM stores WHERE id = ? LIMIT 1",
+        `SELECT s.*, u.avatar_url AS owner_avatar_url
+         FROM stores s
+         LEFT JOIN users u ON u.id = s.owner_id
+         WHERE s.id = ? LIMIT 1`,
         [id]
       );
       return rows[0] ? mapStore(rows[0]) : undefined;
     }
-    return readDatabase().stores.find((s) => s.id === id);
+    const db = readDatabase();
+    const store = db.stores.find((s) => s.id === id);
+    if (!store) return undefined;
+    if (store.logoUrl) return store;
+    const owner = db.users.find((u) => u.id === store.ownerId);
+    return owner?.avatarUrl ? { ...store, logoUrl: owner.avatarUrl } : store;
   },
 
   async findByOwnerId(ownerId: string): Promise<Store | undefined> {
     if (isMysqlEnabled()) {
       const pool = await ensureMysqlReady();
       const [rows] = await pool.query<RowDataPacket[]>(
-        "SELECT * FROM stores WHERE owner_id = ? LIMIT 1",
+        `SELECT s.*, u.avatar_url AS owner_avatar_url
+         FROM stores s
+         LEFT JOIN users u ON u.id = s.owner_id
+         WHERE s.owner_id = ? LIMIT 1`,
         [ownerId]
       );
       return rows[0] ? mapStore(rows[0]) : undefined;
     }
-    return readDatabase().stores.find((s) => s.ownerId === ownerId);
+    const db = readDatabase();
+    const store = db.stores.find((s) => s.ownerId === ownerId);
+    if (!store) return undefined;
+    if (store.logoUrl) return store;
+    const owner = db.users.find((u) => u.id === store.ownerId);
+    return owner?.avatarUrl ? { ...store, logoUrl: owner.avatarUrl } : store;
   },
 
   async listCategories(storeId: string): Promise<StoreSectionCategory[]> {
@@ -894,6 +936,13 @@ export const storesRepo = {
           storeId,
         ]
       );
+      // Mantém a foto de perfil do dono sincronizada quando a logo da loja é alterada
+      if (patch.logoUrl) {
+        await pool.execute("UPDATE users SET avatar_url = ? WHERE id = ?", [
+          patch.logoUrl,
+          existing.ownerId,
+        ]);
+      }
       return merged;
     }
 
@@ -901,14 +950,18 @@ export const storesRepo = {
       const store = db.stores.find((s) => s.id === storeId);
       if (!store) return null;
       Object.assign(store, patch);
+      if (patch.logoUrl) {
+        const owner = db.users.find((u) => u.id === store.ownerId);
+        if (owner) owner.avatarUrl = patch.logoUrl;
+      }
       return store;
     });
   },
 
-  /** Ação exclusiva do Administrador: aprova ou recusa um comércio. */
+  /** Ação exclusiva do Administrador: aprova, desativa ou recusa um comércio. */
   async setApprovalStatus(
     storeId: string,
-    status: "APPROVED" | "REJECTED",
+    status: "APPROVED" | "REJECTED" | "DISABLED",
     rejectionReason?: string
   ): Promise<Store | null> {
     if (isMysqlEnabled()) {
@@ -920,6 +973,8 @@ export const storesRepo = {
       const reason =
         status === "APPROVED"
           ? undefined
+          : status === "DISABLED"
+          ? rejectionReason?.trim() || "Loja temporariamente desativada pela administração."
           : rejectionReason?.trim() || "Solicitação recusada pela coordenação.";
       const pool = await ensureMysqlReady();
       await pool.execute(
@@ -946,7 +1001,11 @@ export const storesRepo = {
       } else {
         store.isOpen = false;
         store.rejectionReason =
-          rejectionReason?.trim() || "Solicitação recusada pela coordenação.";
+          status === "DISABLED"
+            ? rejectionReason?.trim() ||
+              "Loja temporariamente desativada pela administração."
+            : rejectionReason?.trim() ||
+              "Solicitação recusada pela coordenação.";
       }
       return store;
     });

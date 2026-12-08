@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import type { Product, Store, StoreCategorySlug } from "@/types/domain";
-import { STORE_CATEGORIES, getCategoryMeta } from "@/lib/format";
+import { STORE_CATEGORIES, getStoreLogoUrl } from "@/lib/format";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProductCard } from "@/components/storefront/ProductCard";
 
@@ -266,11 +266,11 @@ export function SearchClient({
         </section>
       )}
 
-      {/* Categorias no Bairro */}
+      {/* Categorias */}
       {!hasTypedQuery && (
         <section>
           <h2 className="mb-3 font-display text-sm font-extrabold text-[#1E293B]">
-            Categorias no Bairro
+            Categorias
           </h2>
           <div className="grid grid-cols-4 gap-2.5 md:grid-cols-8">
             {STORE_CATEGORIES.map((cat) => (
@@ -309,20 +309,19 @@ export function SearchClient({
             Lojas encontradas ({filteredStores.length})
           </h2>
           <div className="grid gap-3 md:grid-cols-2">
-            {filteredStores.map((store) => {
-              const catMeta = getCategoryMeta(store.category);
-              return (
+            {filteredStores.map((store) => (
                 <Link
                   key={store.id}
                   href={`/loja/${store.slug}`}
                   className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs hover:border-emerald-200"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${catMeta.accentBg} ${catMeta.accentText}`}
-                    >
-                      <CategoryIcon iconKey={catMeta.iconKey} className="h-5 w-5" />
-                    </span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={getStoreLogoUrl(store)}
+                      alt={store.name}
+                      className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
+                    />
                     <div className="min-w-0">
                       <p className="truncate font-display text-sm font-extrabold text-[#1E293B]">
                         {store.name}
@@ -339,8 +338,7 @@ export function SearchClient({
                   </div>
                   <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
                 </Link>
-              );
-            })}
+            ))}
           </div>
         </section>
       )}

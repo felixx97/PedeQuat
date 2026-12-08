@@ -50,7 +50,7 @@ const adminStorePatchSchema = z.object({
   acceptsDelivery: z.boolean().optional(),
   acceptsPickup: z.boolean().optional(),
   isOpen: z.boolean().optional(),
-  status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional(),
+  status: z.enum(["PENDING", "APPROVED", "REJECTED", "DISABLED"]).optional(),
   featuredPromoTitle: z.string().trim().max(200).optional().or(z.literal("")),
   featuredPromoBadge: z.string().trim().max(80).optional().or(z.literal("")),
   logoUrl: z.string().trim().max(500).optional().or(z.literal("")),
@@ -121,7 +121,10 @@ export async function PATCH(
     return NextResponse.json({ error: "Loja não encontrada." }, { status: 404 });
   }
 
-  if (status && (status === "APPROVED" || status === "REJECTED")) {
+  if (
+    status &&
+    (status === "APPROVED" || status === "REJECTED" || status === "DISABLED")
+  ) {
     updated = (await storesRepo.setApprovalStatus(id, status)) ?? updated;
   }
 

@@ -14,7 +14,7 @@
 
 export type UserRole = "CUSTOMER" | "MERCHANT" | "ADMIN";
 
-export type StoreApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type StoreApprovalStatus = "PENDING" | "APPROVED" | "REJECTED" | "DISABLED";
 
 export type StoreCategorySlug =
   | "mercados"

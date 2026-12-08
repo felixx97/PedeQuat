@@ -2,31 +2,26 @@
 
 /**
  * =============================================================================
- * src/components/admin/AdminApprovalClient.tsx — Painel Mestre (/admin)
+ * src/components/admin/AdminApprovalClient.tsx — Painel Administrativo (/admin)
  * =============================================================================
- * Controle total da plataforma exclusivo para o Administrador (admin@pedequat.com.br):
- * - Gerenciar todas as lojas (abrir painel completo de edição, aprovar/recusar ou apagar)
- * - Revisar solicitações pendentes de novos comércios
- * - Acompanhar pedidos de todas as lojas da plataforma
- * - Gerenciar usuários cadastrados (clientes e lojistas)
- * - Inspecionar logs de e-mails de aprovação
+ * Interface limpa e direta para o administrador principal gerenciar:
+ * - Lojas cadastradas: abrir gestão completa, ativar, desativar (pausar sem
+ *   apagar dados) ou excluir permanentemente do MySQL.
+ * - Fila de solicitações pendentes de novos comércios.
+ * - Visão consolidada de pedidos, usuários e logs de e-mails enviados.
  */
 
 import React, { useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
-  ClipboardList,
-  Clock,
   ExternalLink,
-  Mail,
   MapPin,
-  Pencil,
+  PauseCircle,
+  PlayCircle,
   Search,
-  ShieldCheck,
-  Store as StoreIcon,
+  Settings2,
   Trash2,
-  Users,
   XCircle,
 } from "lucide-react";
 import type {
@@ -45,6 +40,16 @@ import {
 } from "@/lib/format";
 
 type AdminStore = Store & { ownerName: string; ownerEmail: string };
+
+const STATUS_STYLE: Record<
+  Store["status"],
+  { dot: string; label: string; text: string }
+> = {
+  APPROVED: { dot: "bg-emerald-600", label: "Ativa", text: "text-emerald-800" },
+  PENDING: { dot: "bg-amber-500", label: "Pendente", text: "text-amber-800" },
+  DISABLED: { dot: "bg-slate-400", label: "Desativada", text: "text-slate-600" },
+  REJECTED: { dot: "bg-rose-500", label: "Recusada", text: "text-rose-700" },
+};
 
 export function AdminApprovalClient({
   adminEmail,
@@ -65,17 +70,22 @@ export function AdminApprovalClient({
   const [users, setUsers] = useState<PublicUser[]>(initialUsers);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [storeSearch, setStoreSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "APPROVED" | "DISABLED" | "PENDING"
+  >("ALL");
   const [tab, setTab] = useState<
     "STORES" | "PENDING" | "ORDERS" | "USERS" | "EMAILS"
   >("STORES");
 
   const pendingStores = stores.filter((s) => s.status === "PENDING");
   const approvedStores = stores.filter((s) => s.status === "APPROVED");
+  const disabledStores = stores.filter((s) => s.status === "DISABLED");
   const totalRevenueCents = recentOrders
     .filter((o) => o.status !== "CANCELLED")
     .reduce((sum, o) => sum + o.totalCents, 0);
 
   const filteredStores = stores.filter((s) => {
+    if (statusFilter !== "ALL" && s.status !== statusFilter) return false;
     const q = storeSearch.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -87,14 +97,20 @@ export function AdminApprovalClient({
     );
   });
 
-  const decide = async (
+  const changeStoreStatus = async (
     storeId: string,
-    status: "APPROVED" | "REJECTED"
+    status: "APPROVED" | "REJECTED" | "DISABLED"
   ) => {
     let rejectionReason: string | undefined;
     if (status === "REJECTED") {
       const reason = window.prompt(
-        "Informe brevemente o motivo da recusa (opcional):"
+        "Motivo da recusa (opcional — será exibido ao solicitante):"
+      );
+      if (reason === null) return;
+      rejectionReason = reason;
+    } else if (status === "DISABLED") {
+      const reason = window.prompt(
+        "Deseja registrar um motivo para desativar esta loja? (opcional)"
       );
       if (reason === null) return;
       rejectionReason = reason;
@@ -120,7 +136,7 @@ export function AdminApprovalClient({
 
   const deleteStore = async (store: AdminStore) => {
     const ok = window.confirm(
-      `Tem certeza que deseja APAGAR COMPLETAMENTE a loja "${store.name}"?\n\nIsso removerá a loja, seus produtos, categorias, cupons, entregadores e pedidos vinculados do banco de dados. Esta ação não pode ser desfeita.`
+      `Excluir permanentemente "${store.name}"?\n\nTodos os produtos, categorias, cupons, entregadores e pedidos desta loja serão removidos do banco de dados. Se quiser apenas tirar do ar temporariamente, use "Desativar".`
     );
     if (!ok) return;
 
@@ -133,7 +149,7 @@ export function AdminApprovalClient({
         setStores((prev) => prev.filter((s) => s.id !== store.id));
       } else {
         const data = await res.json().catch(() => null);
-        window.alert(data?.error ?? "Não foi possível apagar a loja.");
+        window.alert(data?.error ?? "Não foi possível excluir a loja.");
       }
     } finally {
       setBusyId(null);
@@ -142,7 +158,7 @@ export function AdminApprovalClient({
 
   const deleteUser = async (u: PublicUser) => {
     const ok = window.confirm(
-      `Deseja remover a conta de "${u.name}" (${u.email}) do banco de dados?`
+      `Remover a conta de "${u.name}" (${u.email}) do banco de dados?`
     );
     if (!ok) return;
 
@@ -164,231 +180,284 @@ export function AdminApprovalClient({
   };
 
   return (
-    <div className="space-y-6 px-4 pt-4 md:px-0 md:pt-6">
-      {/* Cabeçalho Super-Admin */}
-      <section className="rounded-3xl bg-[#1E293B] p-6 text-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-display text-xs font-bold text-[#F59E0B]">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Controle Geral do Administrador
+    <div className="mx-auto max-w-5xl space-y-6 px-4 pt-5 md:px-0 md:pt-8">
+      {/* Cabeçalho editorial limpo */}
+      <header className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-xs font-semibold text-slate-500">
+            Administração • Quatipuru, PA
+          </p>
+          <h1 className="mt-0.5 font-display text-2xl font-extrabold tracking-tight text-slate-900">
+            Visão Geral do PedeQuat
+          </h1>
+          <p className="mt-1 text-xs text-slate-500">
+            Conta master conectada:{" "}
+            <span className="font-mono font-semibold text-slate-700">
+              {adminEmail}
             </span>
-            <h1 className="mt-2 font-display text-2xl font-extrabold">
-              Painel Mestre — PedeQuat
-            </h1>
-            <p className="mt-1 text-xs text-slate-300">
-              Acesso total autorizado para{" "}
-              <code className="rounded bg-white/10 px-2 py-0.5 font-mono text-emerald-300">
-                {adminEmail}
-              </code>
-            </p>
-          </div>
+          </p>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
-          <div className="rounded-2xl bg-white/10 p-3">
-            <p className="font-display text-2xl font-extrabold text-emerald-400">
-              {approvedStores.length}/{stores.length}
-            </p>
-            <p className="text-[11px] text-slate-300">Lojas Ativas / Total</p>
-          </div>
-          <div className="rounded-2xl bg-white/10 p-3">
-            <p className="font-display text-2xl font-extrabold text-[#F59E0B]">
-              {pendingStores.length}
-            </p>
-            <p className="text-[11px] text-slate-300">Aguardando Aceite</p>
-          </div>
-          <div className="rounded-2xl bg-white/10 p-3">
-            <p className="font-display text-2xl font-extrabold text-white">
-              {recentOrders.length}
-            </p>
-            <p className="text-[11px] text-slate-300">
-              Pedidos ({formatBRL(totalRevenueCents)})
-            </p>
-          </div>
-          <div className="rounded-2xl bg-white/10 p-3">
-            <p className="font-display text-2xl font-extrabold text-sky-300">
-              {users.length}
-            </p>
-            <p className="text-[11px] text-slate-300">Usuários na Base</p>
-          </div>
+        <div className="flex items-center gap-2 text-xs text-slate-500">
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700">
+            <span className="h-2 w-2 rounded-full bg-emerald-600" />
+            MySQL conectado
+          </span>
+        </div>
+      </header>
+
+      {/* Indicadores enxutos em linha (visual SaaS limpo) */}
+      <section className="grid grid-cols-2 divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            Lojas ativas
+          </p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900">
+            {approvedStores.length}
+            <span className="ml-1 text-sm font-semibold text-slate-400">
+              / {stores.length}
+            </span>
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {disabledStores.length} desativada(s)
+          </p>
+        </div>
+
+        <div className="p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            Aguardando aprovação
+          </p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900">
+            {pendingStores.length}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {pendingStores.length > 0 ? "Requer atenção" : "Fila zerada"}
+          </p>
+        </div>
+
+        <div className="p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            Volume de pedidos
+          </p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900">
+            {formatBRL(totalRevenueCents)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {recentOrders.length} pedido(s) registrados
+          </p>
+        </div>
+
+        <div className="p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            Usuários na base
+          </p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900">
+            {users.length}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Clientes, lojistas e admin
+          </p>
         </div>
       </section>
 
-      {/* Navegação por abas */}
-      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+      {/* Navegação por abas com borda inferior limpa */}
+      <nav className="no-scrollbar flex gap-6 overflow-x-auto border-b border-slate-200">
         {[
-          {
-            id: "STORES" as const,
-            label: `Todas as Lojas (${stores.length})`,
-            icon: StoreIcon,
-          },
+          { id: "STORES" as const, label: "Lojas", count: stores.length },
           {
             id: "PENDING" as const,
-            label: `Pendentes (${pendingStores.length})`,
-            icon: Clock,
+            label: "Aprovações",
+            count: pendingStores.length,
           },
-          {
-            id: "ORDERS" as const,
-            label: `Pedidos (${recentOrders.length})`,
-            icon: ClipboardList,
-          },
-          {
-            id: "USERS" as const,
-            label: `Usuários (${users.length})`,
-            icon: Users,
-          },
-          {
-            id: "EMAILS" as const,
-            label: `E-mails (${emailLogs.length})`,
-            icon: Mail,
-          },
+          { id: "ORDERS" as const, label: "Pedidos", count: recentOrders.length },
+          { id: "USERS" as const, label: "Usuários", count: users.length },
+          { id: "EMAILS" as const, label: "E-mails", count: emailLogs.length },
         ].map((item) => {
-          const Icon = item.icon;
           const active = tab === item.id;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 font-display text-xs font-extrabold transition ${
+              className={`relative shrink-0 pb-3 text-sm font-bold transition ${
                 active
-                  ? "bg-[#1B6B44] text-white shadow-xs"
-                  : "border border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                  ? "text-slate-900"
+                  : "text-slate-500 hover:text-slate-800"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
-              {item.label}
+              <span>{item.label}</span>
+              <span
+                className={`ml-1.5 rounded-md px-1.5 py-0.5 font-mono text-[11px] ${
+                  active
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {item.count}
+              </span>
+              {active && (
+                <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#1B6B44]" />
+              )}
             </button>
           );
         })}
-      </div>
+      </nav>
 
-      {/* ABA 1: TODAS AS LOJAS (Editar completo, Ver Vitrine, Aprovar/Recusar ou Apagar) */}
+      {/* ABA 1: TODAS AS LOJAS */}
       {tab === "STORES" && (
         <div className="space-y-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={storeSearch}
-              onChange={(e) => setStoreSearch(e.target.value)}
-              placeholder="Filtrar loja por nome, bairro, categoria ou responsável..."
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm outline-none focus:border-[#1B6B44]"
-            />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={storeSearch}
+                onChange={(e) => setStoreSearch(e.target.value)}
+                placeholder="Buscar loja por nome, responsável ou bairro..."
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm text-slate-800 outline-none focus:border-slate-400"
+              />
+            </div>
+
+            <div className="flex gap-1.5">
+              {[
+                { id: "ALL" as const, label: "Todas" },
+                { id: "APPROVED" as const, label: "Ativas" },
+                { id: "DISABLED" as const, label: "Desativadas" },
+                { id: "PENDING" as const, label: "Pendentes" },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`h-10 rounded-xl px-3 text-xs font-bold transition ${
+                    statusFilter === f.id
+                      ? "bg-slate-900 text-white"
+                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="space-y-3">
-            {filteredStores.map((store) => {
-              const cat = getCategoryMeta(store.category);
-              const busy = busyId === store.id;
-              return (
-                <article
-                  key={store.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            {filteredStores.length === 0 ? (
+              <p className="p-8 text-center text-sm text-slate-500">
+                Nenhuma loja encontrada com esse filtro.
+              </p>
+            ) : (
+              filteredStores.map((store) => {
+                const cat = getCategoryMeta(store.category);
+                const st = STATUS_STYLE[store.status];
+                const busy = busyId === store.id;
+                return (
+                  <div
+                    key={store.id}
+                    className="flex flex-col justify-between gap-3 p-4 transition hover:bg-slate-50/70 sm:flex-row sm:items-center"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={getStoreLogoUrl(store)}
                         alt={store.name}
-                        className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
+                        className={`h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-white object-cover ${
+                          store.status === "DISABLED" ? "opacity-50 grayscale" : ""
+                        }`}
                       />
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="font-display text-base font-extrabold text-[#1E293B]">
+                          <h2 className="truncate font-display text-sm font-extrabold text-slate-900">
                             {store.name}
                           </h2>
                           <span
-                            className={`rounded-full px-2 py-0.5 font-display text-[10px] font-extrabold ${
-                              store.status === "APPROVED"
-                                ? "bg-emerald-100 text-[#1B6B44]"
-                                : store.status === "PENDING"
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-rose-100 text-rose-700"
-                            }`}
+                            className={`inline-flex items-center gap-1.5 text-xs font-semibold ${st.text}`}
                           >
-                            {store.status === "APPROVED"
-                              ? store.isOpen
-                                ? "Aprovada • Aberta"
-                                : "Aprovada • Fechada"
-                              : store.status === "PENDING"
-                              ? "Pendente"
-                              : "Recusada"}
+                            <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                            {st.label}
                           </span>
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                            {cat.shortLabel}
+                          <span className="text-xs text-slate-400">
+                            • {cat.shortLabel}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-xs text-slate-500">
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
                           {store.ownerName} ({store.ownerEmail}) •{" "}
-                          {store.neighborhood} • {store.whatsapp}
+                          {store.neighborhood}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
                       <Link
                         href={`/admin/lojas/${store.id}`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-3.5 font-display text-xs font-extrabold text-white hover:bg-[#145335]"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1B6B44] px-3 text-xs font-bold text-white transition hover:bg-[#145335]"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Gerenciar Loja
+                        <Settings2 className="h-3.5 w-3.5" />
+                        Gerenciar
                       </Link>
+
+                      {store.status === "APPROVED" ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => changeStoreStatus(store.id, "DISABLED")}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          <PauseCircle className="h-3.5 w-3.5 text-slate-500" />
+                          Desativar
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => changeStoreStatus(store.id, "APPROVED")}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-[#1B6B44] transition hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          <PlayCircle className="h-3.5 w-3.5" />
+                          Ativar
+                        </button>
+                      )}
 
                       {store.status === "APPROVED" && (
                         <Link
                           href={`/loja/${store.slug}`}
                           target="_blank"
-                          className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                          title="Abrir página da loja"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                         >
-                          Vitrine
                           <ExternalLink className="h-3.5 w-3.5" />
                         </Link>
-                      )}
-
-                      {store.status !== "APPROVED" && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => decide(store.id, "APPROVED")}
-                          className="inline-flex h-9 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-[#1B6B44] hover:bg-emerald-100 disabled:opacity-60"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Aprovar
-                        </button>
                       )}
 
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => deleteStore(store)}
-                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                        title="Excluir loja permanentemente"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Apagar
                       </button>
                     </div>
                   </div>
-                </article>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       )}
 
-      {/* ABA 2: SOLICITAÇÕES PENDENTES */}
+      {/* ABA 2: FILA DE APROVAÇÕES */}
       {tab === "PENDING" && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {pendingStores.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-              <CheckCircle2 className="mx-auto h-10 w-10 text-[#1B6B44]" />
-              <p className="mt-2 font-display text-base font-extrabold text-[#1E293B]">
-                Tudo em dia!
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
+              <CheckCircle2 className="mx-auto h-8 w-8 text-[#1B6B44]" />
+              <p className="mt-2 font-display text-sm font-extrabold text-slate-900">
+                Nenhuma solicitação pendente
               </p>
-              <p className="text-xs text-slate-500">
-                Não há novas solicitações pendentes no momento.
+              <p className="mt-0.5 text-xs text-slate-500">
+                Novos pedidos de entrada de comércios aparecerão aqui.
               </p>
             </div>
           ) : (
@@ -398,20 +467,19 @@ export function AdminApprovalClient({
               return (
                 <article
                   key={store.id}
-                  className="rounded-2xl border-2 border-amber-200 bg-white p-5 shadow-xs"
+                  className="rounded-2xl border border-slate-200 bg-white p-5"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 font-display text-[11px] font-extrabold text-amber-900">
-                        <Clock className="h-3 w-3" />
-                        Aguardando aceite • {cat.shortLabel}
-                      </span>
-                      <h2 className="mt-2 font-display text-lg font-extrabold text-[#1E293B]">
+                      <p className="text-xs font-semibold text-amber-700">
+                        Aguardando aprovação • {cat.shortLabel}
+                      </p>
+                      <h2 className="mt-1 font-display text-lg font-extrabold text-slate-900">
                         {store.name}
                       </h2>
                       <p className="text-xs text-slate-500">
                         Solicitado em {formatDateTimeBR(store.createdAt)} por{" "}
-                        <strong>{store.ownerName}</strong> ({store.ownerEmail})
+                        {store.ownerName} ({store.ownerEmail})
                       </p>
                     </div>
                   </div>
@@ -420,7 +488,7 @@ export function AdminApprovalClient({
                     {store.description}
                   </p>
 
-                  <div className="mt-3 grid gap-2 rounded-xl bg-[#F9FAF8] p-3 text-xs text-slate-700 sm:grid-cols-3">
+                  <div className="mt-3 grid gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-3">
                     <p>
                       <strong>Endereço:</strong> {store.address} —{" "}
                       {store.neighborhood}
@@ -429,26 +497,26 @@ export function AdminApprovalClient({
                       <strong>WhatsApp:</strong> {store.whatsapp}
                     </p>
                     <p>
-                      <strong>Chave Pix:</strong>{" "}
+                      <strong>Pix:</strong>{" "}
                       <code className="font-mono">{store.pixKey}</code>
                     </p>
                   </div>
 
-                  <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <div className="mt-4 flex flex-wrap gap-2">
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => decide(store.id, "APPROVED")}
-                      className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#1B6B44] font-display text-sm font-extrabold text-white hover:bg-[#145335] disabled:opacity-60"
+                      onClick={() => changeStoreStatus(store.id, "APPROVED")}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-4 text-xs font-bold text-white hover:bg-[#145335] disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      Aprovar e Publicar
+                      Aprovar loja
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => decide(store.id, "REJECTED")}
-                      className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 font-display text-sm font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                      onClick={() => changeStoreStatus(store.id, "REJECTED")}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
                       <XCircle className="h-4 w-4" />
                       Recusar
@@ -457,10 +525,10 @@ export function AdminApprovalClient({
                       type="button"
                       disabled={busy}
                       onClick={() => deleteStore(store)}
-                      className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 font-display text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-4 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />
-                      Apagar
+                      Excluir
                     </button>
                   </div>
                 </article>
@@ -470,12 +538,12 @@ export function AdminApprovalClient({
         </div>
       )}
 
-      {/* ABA 3: PEDIDOS DE TODA A PLATAFORMA */}
+      {/* ABA 3: PEDIDOS */}
       {tab === "ORDERS" && (
         <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           {recentOrders.length === 0 ? (
             <p className="p-8 text-center text-sm text-slate-500">
-              Nenhum pedido registrado ainda.
+              Nenhum pedido registrado.
             </p>
           ) : (
             recentOrders.map((order) => {
@@ -483,31 +551,31 @@ export function AdminApprovalClient({
               return (
                 <div
                   key={order.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs hover:bg-slate-50/60"
                 >
                   <div>
-                    <p className="font-display text-sm font-extrabold text-[#1E293B]">
+                    <p className="font-display text-sm font-bold text-slate-900">
                       {order.code} • {order.storeName}
                     </p>
                     <p className="text-slate-500">
-                      Cliente: <strong>{order.customerName}</strong> (
-                      {order.customerPhone}) • {formatDateTimeBR(order.createdAt)}
+                      {order.customerName} ({order.customerPhone}) •{" "}
+                      {formatDateTimeBR(order.createdAt)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-3">
                     <span
-                      className={`rounded-full px-2.5 py-1 font-display text-[11px] font-bold ${meta.badgeClass}`}
+                      className={`rounded-md px-2 py-1 text-[11px] font-bold ${meta.badgeClass}`}
                     >
                       {meta.label}
                     </span>
-                    <span className="font-mono text-sm font-extrabold text-[#1B6B44]">
+                    <span className="font-mono text-sm font-bold text-slate-900">
                       {formatBRL(order.totalCents)}
                     </span>
                     <Link
                       href={`/admin/lojas/${order.storeId}`}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1 font-bold text-slate-600 hover:bg-slate-50"
+                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-600 hover:bg-slate-100"
                     >
-                      Gerenciar
+                      Abrir loja
                     </Link>
                   </div>
                 </div>
@@ -517,45 +585,51 @@ export function AdminApprovalClient({
         </div>
       )}
 
-      {/* ABA 4: USUÁRIOS CADASTRADOS */}
+      {/* ABA 4: USUÁRIOS */}
       {tab === "USERS" && (
         <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           {users.map((u) => (
             <div
               key={u.id}
-              className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs"
+              className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs hover:bg-slate-50/60"
             >
-              <div>
-                <div className="flex items-center gap-2">
-                  <p className="font-display text-sm font-extrabold text-[#1E293B]">
-                    {u.name}
-                  </p>
-                  <span
-                    className={`rounded-full px-2 py-0.5 font-display text-[10px] font-extrabold ${
-                      u.role === "ADMIN"
-                        ? "bg-amber-100 text-amber-900"
-                        : u.role === "MERCHANT"
-                        ? "bg-emerald-100 text-[#1B6B44]"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {u.role === "ADMIN"
-                      ? "Administrador"
-                      : u.role === "MERCHANT"
-                      ? "Lojista"
-                      : "Cliente"}
+              <div className="flex items-center gap-3">
+                {u.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={u.avatarUrl}
+                    alt={u.name}
+                    className="h-9 w-9 rounded-full border border-slate-200 object-cover"
+                  />
+                ) : (
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 font-display text-xs font-bold text-slate-600">
+                    {u.name.slice(0, 2).toUpperCase()}
                   </span>
+                )}
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="font-display text-sm font-bold text-slate-900">
+                      {u.name}
+                    </p>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                      {u.role === "ADMIN"
+                        ? "Admin"
+                        : u.role === "MERCHANT"
+                        ? "Lojista"
+                        : "Cliente"}
+                    </span>
+                  </div>
+                  <p className="text-slate-500">
+                    {u.email} • {u.phone}
+                    {u.neighborhood ? ` • ${u.neighborhood}` : ""}
+                  </p>
                 </div>
-                <p className="text-slate-500">
-                  {u.email} • {u.phone}
-                  {u.neighborhood ? ` • ${u.neighborhood}` : ""}
-                </p>
               </div>
               <div className="flex items-center gap-2">
                 {u.storeId && (
                   <Link
                     href={`/admin/lojas/${u.storeId}`}
-                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-bold text-[#1B6B44] hover:bg-emerald-100"
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-100"
                   >
                     Ver loja
                   </Link>
@@ -565,10 +639,10 @@ export function AdminApprovalClient({
                     type="button"
                     disabled={busyId === u.id}
                     onClick={() => deleteUser(u)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                    title="Remover usuário"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Apagar
                   </button>
                 )}
               </div>
@@ -577,7 +651,7 @@ export function AdminApprovalClient({
         </div>
       )}
 
-      {/* ABA 5: E-MAILS DE APROVAÇÃO */}
+      {/* ABA 5: LOGS DE E-MAIL */}
       {tab === "EMAILS" && (
         <div className="space-y-3">
           {emailLogs.map((log) => (
@@ -586,19 +660,17 @@ export function AdminApprovalClient({
               className="rounded-2xl border border-slate-200 bg-white p-4 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-display text-sm font-extrabold text-[#1E293B]">
+                <p className="font-display text-sm font-bold text-slate-900">
                   {log.subject}
                 </p>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
-                  {log.deliveryMode === "SMTP"
-                    ? "Enviado via SMTP"
-                    : "Prévia Local"}
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                  {log.deliveryMode === "SMTP" ? "SMTP" : "Prévia local"}
                 </span>
               </div>
               <p className="mt-1 text-slate-500">
-                Para: <strong>{log.to}</strong> • {formatDateTimeBR(log.sentAt)}
+                Para: {log.to} • {formatDateTimeBR(log.sentAt)}
               </p>
-              <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-xl bg-[#F9FAF8] p-3 font-sans text-xs text-slate-700">
+              <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-xs text-slate-700">
                 {log.textBody}
               </pre>
             </article>
@@ -606,34 +678,32 @@ export function AdminApprovalClient({
         </div>
       )}
 
-      {/* Municípios na Rede */}
+      {/* Municípios ativos */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-extrabold text-[#1E293B]">
-          <MapPin className="h-4 w-4 text-[#1B6B44]" />
-          Municípios na Rede
+        <h2 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+          <MapPin className="h-3.5 w-3.5 text-[#1B6B44]" />
+          Municípios configurados
         </h2>
         <div className="grid gap-2.5 sm:grid-cols-3">
           {cities.map((c) => (
             <div
               key={c.id}
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F9FAF8] p-3 text-xs"
+              className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 text-xs"
             >
               <div>
-                <p className="font-display font-extrabold text-[#1E293B]">
+                <p className="font-bold text-slate-900">
                   {c.name} - {c.state}
                 </p>
-                <p className="text-slate-500">
+                <p className="text-[11px] text-slate-500">
                   ~{c.populationEstimate.toLocaleString("pt-BR")} hab.
                 </p>
               </div>
               <span
-                className={`rounded-full px-2 py-0.5 font-display text-[10px] font-bold ${
-                  c.isActive
-                    ? "bg-emerald-100 text-[#1B6B44]"
-                    : "bg-slate-200 text-slate-600"
+                className={`text-[11px] font-bold ${
+                  c.isActive ? "text-[#1B6B44]" : "text-slate-400"
                 }`}
               >
-                {c.isActive ? "Ativa" : "Expansão"}
+                {c.isActive ? "Ativa" : "Em breve"}
               </span>
             </div>
           ))}
