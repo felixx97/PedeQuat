@@ -10,12 +10,14 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
     "bcryptjs": "^2.4.3",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^0.475.0",
     "mysql2": "^3.26.1",
     "next": "^15.3.3",
     "nodemailer": "^6.10.1",
+    "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^3.24.4"

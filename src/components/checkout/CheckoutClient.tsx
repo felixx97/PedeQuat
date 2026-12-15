@@ -25,7 +25,6 @@ import {
   Bike,
   Check,
   Clock,
-  Copy,
   CreditCard,
   Loader2,
   MapPin,
@@ -43,6 +42,7 @@ import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { formatBRL } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
+import { PixPaymentBox } from "@/components/ui/PixPaymentBox";
 
 const QUICK_CUSTOMER_KEY = "pedequat_quick_customer_v1";
 
@@ -76,7 +76,6 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [changeInputReais, setChangeInputReais] = useState("50,00");
   const [exactCash, setExactCash] = useState(false);
-  const [copiedPix, setCopiedPix] = useState(false);
 
   // Cupom opcional
   const [couponInput, setCouponInput] = useState("");
@@ -170,17 +169,6 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
       discountCents: data.discountCents,
     });
     setCouponFeedback(`Cupom ${data.coupon.code} aplicado!`);
-  };
-
-  const handleCopyPix = async () => {
-    if (!currentStore) return;
-    try {
-      await navigator.clipboard.writeText(currentStore.pixKey);
-      setCopiedPix(true);
-      setTimeout(() => setCopiedPix(false), 2500);
-    } catch {
-      // Fallback silencioso
-    }
   };
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
@@ -665,36 +653,13 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
 
         {/* Detalhes específicos por forma de pagamento */}
         {paymentMethod === "PIX" && (
-          <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-            <p className="text-xs font-bold text-emerald-900">
-              Chave Pix direta para {currentStore.name}:
-            </p>
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5">
-              <code className="truncate font-mono text-xs font-bold text-[#1E293B]">
-                {currentStore.pixKey}
-              </code>
-              <button
-                type="button"
-                onClick={handleCopyPix}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1B6B44] px-3 py-1.5 font-display text-xs font-bold text-white"
-              >
-                {copiedPix ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    Copiada
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    Copiar
-                  </>
-                )}
-              </button>
-            </div>
-            <p className="mt-2 text-[11px] text-emerald-800">
-              Você pode fazer o Pix agora ou na hora da entrega e mostrar o
-              comprovante ao entregador/lojista.
-            </p>
+          <div className="mt-3">
+            <PixPaymentBox
+              pixKey={currentStore.pixKey}
+              storeName={currentStore.name}
+              amountCents={totalCents}
+              compact
+            />
           </div>
         )}
 

@@ -54,12 +54,19 @@ export default function BecomePartnerPage() {
   });
 
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!acceptedTerms) {
+      setErrorMsg(
+        "Aceite os termos de adesão e aprovação do PedeQuat antes de enviar a solicitação."
+      );
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -396,6 +403,29 @@ export default function BecomePartnerPage() {
                 Cliente pode retirar no balcão
               </label>
             </div>
+          </section>
+
+          {/* Termo de Adesão e Governança (como um contrato de entrada) */}
+          <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+            <label className="flex cursor-pointer items-start gap-3 text-xs leading-relaxed text-slate-700">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#1B6B44]"
+              />
+              <span>
+                <strong className="text-[#1E293B]">
+                  Termo de Adesão e Aprovação de Parceria PedeQuat:
+                </strong>{" "}
+                declaro que os dados informados são verdadeiros e estou ciente
+                de que minha loja <strong>não entra no ar automaticamente</strong>{" "}
+                — ela passará por análise e aprovação da administração do
+                PedeQuat. Comprometo-me a manter preços, horários e estoque
+                atualizados para os moradores da cidade (adesão gratuita e sem
+                comissão sobre vendas nesta fase).
+              </span>
+            </label>
           </section>
 
           {errorMsg && (

@@ -17,7 +17,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowRight,
-  Bell,
   ChevronDown,
   ClipboardList,
   Home,
@@ -32,6 +31,7 @@ import {
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { formatBRL } from "@/lib/format";
+import { NotificationBell } from "@/components/ui/NotificationBell";
 
 export function AppShell({
   children,
@@ -95,14 +95,7 @@ export function AppShell({
           </button>
 
           <div className="flex items-center gap-2">
-            <Link
-              href="/pedidos"
-              aria-label="Avisos e pedidos"
-              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600"
-            >
-              <Bell className="h-4 w-4" />
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#F59E0B]" />
-            </Link>
+            <NotificationBell />
 
             {user ? (
               <Link
@@ -223,6 +216,8 @@ export function AppShell({
                 Admin
               </Link>
             )}
+
+            <NotificationBell />
 
             <Link
               href="/sacola"

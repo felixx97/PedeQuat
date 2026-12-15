@@ -8,7 +8,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { OrderTrackingClient } from "@/components/orders/OrderTrackingClient";
-import { ordersRepo } from "@/lib/repositories";
+import { ordersRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
 
@@ -55,11 +55,14 @@ export default async function OrderTrackingPage({
     );
   }
 
+  const store = await storesRepo.findById(order.storeId);
+
   return (
     <AppShell>
       <OrderTrackingClient
         initialOrder={order}
         isJustCreated={novo === "1"}
+        storePixKey={store?.pixKey}
       />
     </AppShell>
   );

@@ -37,6 +37,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { NotificationBell } from "@/components/ui/NotificationBell";
 
 const NAV_LINKS = [
   { href: "/lojista", label: "Visão Geral", icon: LayoutDashboard },
@@ -111,14 +112,17 @@ export function MerchantShell({
       {/* Sidebar Desktop */}
       <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-slate-200 bg-white p-4 md:flex">
         <div>
-          <Link href="/" className="flex items-center gap-2 px-2 pb-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/brand/logo-pedequat.jpg?v=4"
-              alt="PedeQuat"
-              className="h-9 w-auto rounded-lg object-contain"
-            />
-          </Link>
+          <div className="flex items-center justify-between gap-2 px-2 pb-4">
+            <Link href="/" className="flex items-center gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/logo-pedequat.jpg?v=4"
+                alt="PedeQuat"
+                className="h-9 w-auto rounded-lg object-contain"
+              />
+            </Link>
+            <NotificationBell compact />
+          </div>
 
           <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
             <p className="font-display text-[10px] font-bold uppercase tracking-wider text-[#1B6B44]">
@@ -190,6 +194,7 @@ export function MerchantShell({
           </div>
 
           <div className="flex items-center gap-2">
+            <NotificationBell compact />
             <Link
               href={`/loja/${storeSlug}`}
               className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-display text-xs font-bold text-[#1B6B44]"

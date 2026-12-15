@@ -49,13 +49,16 @@ import {
   normalizePhoneDigits,
 } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
+import { PixPaymentBox } from "@/components/ui/PixPaymentBox";
 
 export function OrderTrackingClient({
   initialOrder,
   isJustCreated,
+  storePixKey,
 }: {
   initialOrder: Order;
   isJustCreated: boolean;
+  storePixKey?: string;
 }) {
   const { user } = useAuth();
   const [order, setOrder] = useState<Order>(initialOrder);
@@ -193,6 +196,19 @@ export function OrderTrackingClient({
           </a>
         </div>
       )}
+
+      {/* QR Code Pix + Copia e Cola com valor exato do pedido */}
+      {order.paymentMethod === "PIX" &&
+        storePixKey &&
+        order.status !== "DELIVERED" &&
+        order.status !== "CANCELLED" && (
+          <PixPaymentBox
+            pixKey={storePixKey}
+            storeName={order.storeName}
+            amountCents={order.totalCents}
+            orderCode={order.code}
+          />
+        )}
 
       {/* Cartão Principal de Status (Figura 6) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
