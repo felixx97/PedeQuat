@@ -2065,6 +2065,18 @@ export const ordersRepo = {
             };
           }
           const product = mapProduct(prodRows[0]);
+          if (product.stock <= 0) {
+            await conn.rollback();
+            return {
+              error: `"${product.name}" está sem estoque no momento.`,
+            };
+          }
+          if (reqItem.quantity > product.stock) {
+            await conn.rollback();
+            return {
+              error: `Temos apenas ${product.stock} unidade(s) de "${product.name}" disponível(is) no estoque.`,
+            };
+          }
           const unitPriceCents = getEffectivePriceCents(product);
           subtotalCents += unitPriceCents * reqItem.quantity;
 
@@ -2264,6 +2276,16 @@ export const ordersRepo = {
           return {
             error:
               "Um dos itens da sacola não está mais disponível nesta loja.",
+          };
+        }
+        if (product.stock <= 0) {
+          return {
+            error: `"${product.name}" está sem estoque no momento.`,
+          };
+        }
+        if (reqItem.quantity > product.stock) {
+          return {
+            error: `Temos apenas ${product.stock} unidade(s) de "${product.name}" disponível(is) no estoque.`,
           };
         }
 

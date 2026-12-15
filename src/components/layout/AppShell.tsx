@@ -155,7 +155,7 @@ export function AppShell({
             <Link href="/" className="flex items-center gap-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/brand/logo-pedequat.jpg"
+                src="/brand/logo-pedequat.jpg?v=4"
                 alt="PedeQuat — Marketplace Comunitário"
                 className="h-10 w-auto rounded-lg object-contain"
               />

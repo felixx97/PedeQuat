@@ -24,22 +24,66 @@ import { productsRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Intercala produtos em destaque de várias lojas (round-robin) para que a
+ * vitrine "Destaques da semana" funcione como um catálogo comunitário justo,
+ * exibindo itens disponíveis de diferentes comércios do bairro.
+ */
+function interleaveByStore<T extends { storeId: string }>(
+  items: T[],
+  maxItems: number
+): T[] {
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const list = buckets.get(item.storeId) ?? [];
+    list.push(item);
+    buckets.set(item.storeId, list);
+  }
+
+  const queues = Array.from(buckets.values());
+  const result: T[] = [];
+
+  while (result.length < maxItems && queues.some((q) => q.length > 0)) {
+    for (const queue of queues) {
+      if (result.length >= maxItems) break;
+      const next = queue.shift();
+      if (next) result.push(next);
+    }
+  }
+
+  return result;
+}
+
 export default async function HomePage() {
   const stores = await storesRepo.listApproved();
   const primaryStore =
     stores.find((s) => s.slug === "mercadinho-do-abraao") ?? stores[0];
-  const allPublicProducts = primaryStore
-    ? await productsRepo.listPublic({ storeId: primaryStore.id })
-    : await productsRepo.listPublic();
 
-  // Separa destaques da semana e seção de frios/laticínios
-  const weeklyHighlights = allPublicProducts
-    .filter((p) => p.categoryName !== "Frios, Queijos & Laticínios")
-    .slice(0, 4);
+  // Carrega produtos ativos de TODAS as lojas aprovadas para compor a vitrine
+  const allPublicProducts = await productsRepo.listPublic();
+  // Nunca exibe itens sem estoque na vitrine principal da Home
+  const availableProducts = allPublicProducts.filter(
+    (p) => p.isActive && p.stock > 0
+  );
 
-  const dairyAndDeli = allPublicProducts
-    .filter((p) => p.categoryName === "Frios, Queijos & Laticínios")
-    .slice(0, 4);
+  // Destaques da semana: prioriza itens marcados pelo lojista como destaque (com estoque > 0),
+  // intercalando várias lojas para formar uma vitrine compartilhada.
+  const featuredInStock = availableProducts.filter((p) => p.isFeatured);
+  const weeklyHighlights = interleaveByStore(
+    featuredInStock.length > 0
+      ? featuredInStock
+      : availableProducts.filter(
+          (p) => p.categoryName !== "Frios, Queijos & Laticínios"
+        ),
+    8
+  );
+
+  const dairyAndDeli = interleaveByStore(
+    availableProducts.filter(
+      (p) => p.categoryName === "Frios, Queijos & Laticínios"
+    ),
+    4
+  );
 
   // Lista dinâmica das demais lojas ativas no banco (se sobrar só a principal, exibe ela também)
   const otherStores = stores.filter((s) => s.id !== primaryStore?.id);
@@ -118,39 +162,42 @@ export default async function HomePage() {
         {/* Categorias no Bairro (RF02) */}
         <HomeCategories />
 
-        {/* Destaques da Semana — Grade 2 colunas no mobile, 4 colunas no desktop (RF01) */}
-        <section className="px-4 md:px-0">
-          <div className="mb-3 flex items-end justify-between">
-            <div>
-              <h2 className="font-display text-base font-extrabold text-[#1E293B] md:text-lg">
-                Destaques da semana
-              </h2>
-              <p className="text-xs text-slate-500">
-                Os preferidos dos vizinhos esta semana
-              </p>
+        {/* Destaques da Semana — Vitrine multi-loja (somente itens com estoque > 0) */}
+        {weeklyHighlights.length > 0 && (
+          <section className="px-4 md:px-0">
+            <div className="mb-3 flex items-end justify-between">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-[#1E293B] md:text-lg">
+                  Destaques da semana
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Vitrine selecionada pelos comércios de Quatipuru
+                </p>
+              </div>
+              <Link
+                href="/busca"
+                className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
+              >
+                Ver todos
+              </Link>
             </div>
-            <Link
-              href="/busca"
-              className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
-            >
-              Ver todos
-            </Link>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-            {weeklyHighlights.map((item) => (
-              <ProductCard
-                key={item.id}
-                product={item}
-                store={{
-                  id: item.storeId,
-                  name: item.storeName,
-                  slug: item.storeSlug,
-                }}
-              />
-            ))}
-          </div>
-        </section>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+              {weeklyHighlights.map((item) => (
+                <ProductCard
+                  key={item.id}
+                  product={item}
+                  showStoreLink
+                  store={{
+                    id: item.storeId,
+                    name: item.storeName,
+                    slug: item.storeSlug,
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Frios, Queijos & Laticínios */}
         {dairyAndDeli.length > 0 && (
@@ -165,7 +212,7 @@ export default async function HomePage() {
                 </p>
               </div>
               <Link
-                href="/loja/mercadinho-do-abraao"
+                href="/busca?q=frios"
                 className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
               >
                 Ver todos
@@ -177,6 +224,7 @@ export default async function HomePage() {
                 <ProductCard
                   key={item.id}
                   product={item}
+                  showStoreLink={stores.length > 1}
                   store={{
                     id: item.storeId,
                     name: item.storeName,

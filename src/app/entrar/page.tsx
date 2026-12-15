@@ -63,7 +63,7 @@ function LoginFormContent() {
         <div className="text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/brand/logo-pedequat.jpg"
+            src="/brand/logo-pedequat.jpg?v=4"
             alt="PedeQuat"
             className="mx-auto h-14 w-auto rounded-xl object-contain"
           />

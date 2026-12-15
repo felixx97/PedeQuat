@@ -69,7 +69,7 @@ export async function POST(
     isCommunitySeal: d.isCommunitySeal,
     communityProducer: d.isCommunitySeal ? d.communityProducer || undefined : undefined,
     highlightBadge: d.isCommunitySeal ? "Colhido no Bairro" : undefined,
-    isFeatured: d.isFeatured ?? true,
+    isFeatured: d.isFeatured ?? false,
     isActive: d.isActive,
   });
 

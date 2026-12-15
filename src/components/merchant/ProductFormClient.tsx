@@ -32,6 +32,7 @@ import {
   Search,
   ShoppingBag,
   Sparkles,
+  Star,
   Store as StoreIcon,
   Upload,
 } from "lucide-react";
@@ -180,6 +181,9 @@ export function ProductFormClient({
     initialProduct?.communityProducer ?? ""
   );
   const [isActive, setIsActive] = useState(initialProduct?.isActive ?? true);
+  const [isFeatured, setIsFeatured] = useState(
+    initialProduct?.isFeatured ?? false
+  );
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -394,7 +398,7 @@ export function ProductFormClient({
         isCommunitySeal,
         communityProducer: communityProducer.trim(),
         isActive,
-        isFeatured: true,
+        isFeatured,
       };
 
       const url = isEditing
@@ -903,6 +907,29 @@ export function ProductFormClient({
             />
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+              <Star className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="font-display text-sm font-extrabold text-[#1E293B]">
+                Destacar na Vitrine Inicial (Destaques da semana)
+              </p>
+              <p className="text-xs text-slate-500">
+                Aparece na página inicial do PedeQuat junto com destaques de
+                outras lojas enquanto houver estoque disponível
+              </p>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={isFeatured}
+            onChange={(e) => setIsFeatured(e.target.checked)}
+            className="h-5 w-5 accent-[#1B6B44]"
+          />
+        </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
           <div className="flex items-center gap-2.5">

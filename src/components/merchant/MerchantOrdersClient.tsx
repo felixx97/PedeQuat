@@ -12,7 +12,7 @@
  * - Botão grande de 1 toque para avançar etapa e atualizar a tela do cliente
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Bike,
@@ -50,18 +50,31 @@ export function MerchantOrdersClient({
 
   const activeCouriers = couriers.filter((c) => c.isActive);
 
-  const refresh = async () => {
-    setRefreshing(true);
+  const refresh = useCallback(async (silent = false) => {
+    if (!silent) setRefreshing(true);
     try {
       const res = await fetch("/api/merchant/orders", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setOrders(data.orders ?? []);
       }
+    } catch {
+      // Silencioso em rede móvel instável
     } finally {
-      setRefreshing(false);
+      if (!silent) setRefreshing(false);
     }
-  };
+  }, []);
+
+  // Sincronização automática a cada 10s enquanto a tela está aberta,
+  // para que novos pedidos apareçam no painel sem precisar clicar em atualizar.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible" && !busyOrderId) {
+        void refresh(true);
+      }
+    }, 10_000);
+    return () => clearInterval(interval);
+  }, [busyOrderId, refresh]);
 
   const patchOrder = async (payload: {
     orderId: string;
@@ -125,14 +138,20 @@ export function MerchantOrdersClient({
             Marque cada item separado no balcão e avance o status com um toque.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={refresh}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 font-display text-xs font-bold text-slate-700 hover:bg-slate-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-          Atualizar
-        </button>
+        <div className="flex items-center gap-2">
+          <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-[#1B6B44] sm:inline-flex">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#1B6B44]" />
+            Ao vivo
+          </span>
+          <button
+            type="button"
+            onClick={() => refresh(false)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 font-display text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+            Atualizar
+          </button>
+        </div>
       </div>
 
       {/* Abas de status */}

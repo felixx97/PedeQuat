@@ -46,7 +46,7 @@ export function BrandSplash() {
       <div className="animate-splash-pop flex flex-col items-center px-8">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/brand/logo-pedequat.jpg"
+          src="/brand/logo-pedequat.jpg?v=4"
           alt="PedeQuat"
           className="h-24 w-auto max-w-[260px] object-contain sm:h-28 sm:max-w-[320px]"
         />

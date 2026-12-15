@@ -114,7 +114,7 @@ export function MerchantShell({
           <Link href="/" className="flex items-center gap-2 px-2 pb-4">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/brand/logo-pedequat.jpg"
+              src="/brand/logo-pedequat.jpg?v=4"
               alt="PedeQuat"
               className="h-9 w-auto rounded-lg object-contain"
             />

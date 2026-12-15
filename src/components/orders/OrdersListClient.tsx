@@ -38,12 +38,36 @@ export function OrdersListClient() {
       .map((c) => c.replace(/^#/, ""))
       .join(",");
 
-    fetch(`/api/orders?codes=${encodeURIComponent(query)}`, {
-      cache: "no-store",
-    })
-      .then((res) => res.json())
-      .then((data) => setOrders(data.orders ?? []))
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    const fetchOrders = async (isInitial: boolean) => {
+      try {
+        const res = await fetch(`/api/orders?codes=${encodeURIComponent(query)}`, {
+          cache: "no-store",
+        });
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          setOrders(data.orders ?? []);
+        }
+      } catch {
+        // Silencioso em rede móvel instável
+      } finally {
+        if (isInitial && !cancelled) setLoading(false);
+      }
+    };
+
+    void fetchOrders(true);
+
+    // Atualiza a lista de pedidos a cada 10s enquanto a aba está visível
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchOrders(false);
+      }
+    }, 10_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [recentOrderCodes]);
 
   const handleLookup = (e: React.FormEvent) => {

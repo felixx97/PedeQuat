@@ -33,6 +33,7 @@ import {
   Plus,
   Save,
   Settings,
+  Star,
   Tag,
   Trash2,
   Upload,
@@ -166,6 +167,7 @@ export function AdminStoreDetailClient({
     priceReais: "",
     stock: 15,
     imageUrl: "/brand/product-fallback.svg",
+    isFeatured: false,
   });
   const [savingProd, setSavingProd] = useState(false);
 
@@ -319,7 +321,7 @@ export function AdminStoreDetailClient({
           lowStockAlert: 5,
           isCommunitySeal: false,
           isActive: true,
-          isFeatured: true,
+          isFeatured: newProd.isFeatured,
         }),
       });
       if (res.ok) {
@@ -333,6 +335,7 @@ export function AdminStoreDetailClient({
           priceReais: "",
           stock: 15,
           imageUrl: "/brand/product-fallback.svg",
+          isFeatured: false,
         });
         setShowAddProduct(false);
       }
@@ -343,7 +346,12 @@ export function AdminStoreDetailClient({
 
   const patchProduct = async (
     productId: string,
-    patch: Partial<{ stock: number; isActive: boolean; priceCents: number }>
+    patch: Partial<{
+      stock: number;
+      isActive: boolean;
+      isFeatured: boolean;
+      priceCents: number;
+    }>
   ) => {
     const res = await fetch(`/api/admin/stores/${store.id}/products`, {
       method: "PATCH",
@@ -961,6 +969,18 @@ export function AdminStoreDetailClient({
                   </option>
                 ))}
               </select>
+              <label className="flex items-center gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={newProd.isFeatured}
+                  onChange={(e) =>
+                    setNewProd({ ...newProd, isFeatured: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#1B6B44]"
+                />
+                <Star className="h-3.5 w-3.5 text-amber-500" />
+                Destacar na vitrine inicial (Destaques da semana)
+              </label>
               <div className="flex items-center gap-2 sm:col-span-2">
                 <input
                   ref={newProdImgRef}
@@ -1033,6 +1053,26 @@ export function AdminStoreDetailClient({
                     className="h-8 w-8 rounded-lg bg-[#1B6B44] font-bold text-white"
                   >
                     +
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchProduct(p.id, { isFeatured: !p.isFeatured })
+                    }
+                    title={
+                      p.isFeatured
+                        ? "Remover dos Destaques da semana"
+                        : "Colocar nos Destaques da semana"
+                    }
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
+                      p.isFeatured
+                        ? "border-amber-300 bg-amber-50 text-amber-600"
+                        : "border-slate-200 bg-white text-slate-400"
+                    }`}
+                  >
+                    <Star
+                      className={`h-4 w-4 ${p.isFeatured ? "fill-amber-500" : ""}`}
+                    />
                   </button>
                   <button
                     type="button"

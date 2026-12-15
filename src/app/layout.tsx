@@ -36,15 +36,16 @@ export const metadata: Metadata = {
     "marketplace comunitário",
     "pedir comida sem baixar app",
   ],
-  manifest: "/manifest.webmanifest?v=3",
+  manifest: "/manifest.webmanifest?v=4",
   icons: {
     icon: [
-      { url: "/brand/app-icon-192.png?v=3", sizes: "192x192", type: "image/png" },
-      { url: "/brand/app-icon-512.png?v=3", sizes: "512x512", type: "image/png" },
+      { url: "/favicon.ico?v=4", sizes: "48x48", type: "image/x-icon" },
+      { url: "/brand/app-icon-192.png?v=4", sizes: "192x192", type: "image/png" },
+      { url: "/brand/app-icon-512.png?v=4", sizes: "512x512", type: "image/png" },
     ],
-    shortcut: "/brand/app-icon-192.png?v=3",
+    shortcut: "/favicon.ico?v=4",
     apple: [
-      { url: "/brand/apple-touch-icon.png?v=3", sizes: "180x180", type: "image/png" },
+      { url: "/brand/apple-touch-icon.png?v=4", sizes: "180x180", type: "image/png" },
     ],
   },
   openGraph: {
@@ -57,7 +58,7 @@ export const metadata: Metadata = {
       "Veja preços, fotos reais e faça pedidos em mercadinhos, padarias, farmácias e lojas do seu bairro direto pelo navegador.",
     images: [
       {
-        url: "/brand/logo-pedequat.jpg",
+        url: "/brand/logo-pedequat.jpg?v=4",
         width: 1200,
         height: 630,
         alt: "PedeQuat — Marketplace Comunitário",

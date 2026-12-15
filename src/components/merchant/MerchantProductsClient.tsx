@@ -16,6 +16,7 @@ import {
   Minus,
   Plus,
   Search,
+  Star,
   Trash2,
 } from "lucide-react";
 import type { Product } from "@/types/domain";
@@ -29,11 +30,14 @@ export function MerchantProductsClient({
 }) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "alerts" | "hidden">("all");
+  const [filter, setFilter] = useState<
+    "all" | "featured" | "alerts" | "hidden"
+  >("all");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return products.filter((p) => {
+      if (filter === "featured" && !p.isFeatured) return false;
       if (filter === "alerts" && p.stock > p.lowStockAlert) return false;
       if (filter === "hidden" && p.isActive) return false;
       if (!q) return true;
@@ -45,6 +49,7 @@ export function MerchantProductsClient({
     });
   }, [products, query, filter]);
 
+  const featuredCount = products.filter((p) => p.isFeatured && p.stock > 0 && p.isActive).length;
   const alertCount = products.filter((p) => p.stock <= p.lowStockAlert).length;
 
   const quickPatch = async (id: string, patch: Partial<Product>) => {
@@ -103,17 +108,22 @@ export function MerchantProductsClient({
             className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm outline-none focus:border-[#1B6B44]"
           />
         </div>
-        <div className="flex gap-2">
+        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
           {[
             { id: "all", label: `Todos (${products.length})` },
+            { id: "featured", label: `Destaques (${featuredCount})` },
             { id: "alerts", label: `Alertas (${alertCount})` },
             { id: "hidden", label: "Ocultos" },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setFilter(tab.id as "all" | "alerts" | "hidden")}
-              className={`h-11 rounded-xl px-3.5 font-display text-xs font-bold ${
+              onClick={() =>
+                setFilter(
+                  tab.id as "all" | "featured" | "alerts" | "hidden"
+                )
+              }
+              className={`h-11 shrink-0 rounded-xl px-3.5 font-display text-xs font-bold ${
                 filter === tab.id
                   ? "bg-[#1B6B44] text-white"
                   : "border border-slate-200 bg-white text-slate-700"
@@ -145,6 +155,12 @@ export function MerchantProductsClient({
                     <h2 className="truncate font-display text-sm font-extrabold text-[#1E293B]">
                       {p.name}
                     </h2>
+                    {p.isFeatured && !isOut && p.isActive && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                        <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
+                        Destaque
+                      </span>
+                    )}
                     {isOut ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
                         <AlertTriangle className="h-3 w-3" />
@@ -190,6 +206,26 @@ export function MerchantProductsClient({
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      quickPatch(p.id, { isFeatured: !p.isFeatured })
+                    }
+                    title={
+                      p.isFeatured
+                        ? "Remover dos Destaques da semana"
+                        : "Colocar nos Destaques da semana"
+                    }
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                      p.isFeatured
+                        ? "border-amber-300 bg-amber-50 text-amber-600"
+                        : "border-slate-200 bg-white text-slate-400 hover:text-amber-500"
+                    }`}
+                  >
+                    <Star
+                      className={`h-4 w-4 ${p.isFeatured ? "fill-amber-500" : ""}`}
+                    />
+                  </button>
                   <button
                     type="button"
                     onClick={() => quickPatch(p.id, { isActive: !p.isActive })}
