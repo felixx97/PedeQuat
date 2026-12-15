@@ -34,6 +34,7 @@ export function MerchantProductsClient({
     "all" | "featured" | "alerts" | "hidden"
   >("all");
 
+  // 1) Filtra a lista do catálogo por aba (Todos, Destaques, Alertas de estoque, Ocultos) + busca por nome/EAN
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return products.filter((p) => {
@@ -52,6 +53,10 @@ export function MerchantProductsClient({
   const featuredCount = products.filter((p) => p.isFeatured && p.stock > 0 && p.isActive).length;
   const alertCount = products.filter((p) => p.stock <= p.lowStockAlert).length;
 
+  /**
+   * 2) Atualização rápida (1 toque) via PATCH: usada nos botões de + / - estoque,
+   *    na estrela de "Destaque da semana" e no olhinho de ocultar/exibir produto.
+   */
   const quickPatch = async (id: string, patch: Partial<Product>) => {
     const res = await fetch(`/api/merchant/products/${id}`, {
       method: "PATCH",
@@ -66,6 +71,7 @@ export function MerchantProductsClient({
     }
   };
 
+  /** 3) Remove definitivamente um produto do catálogo da loja após confirmação. */
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Remover "${name}" do catálogo da loja?`)) return;
     const res = await fetch(`/api/merchant/products/${id}`, {

@@ -55,19 +55,20 @@ function interleaveByStore<T extends { storeId: string }>(
 }
 
 export default async function HomePage() {
+  // 1) Busca lojas aprovadas no MySQL e define qual loja aparece no Banner 1
   const stores = await storesRepo.listApproved();
   const primaryStore =
     stores.find((s) => s.slug === "mercadinho-do-abraao") ?? stores[0];
 
-  // Carrega produtos ativos de TODAS as lojas aprovadas para compor a vitrine
+  // 2) Carrega produtos ativos de TODAS as lojas aprovadas para compor a vitrine
   const allPublicProducts = await productsRepo.listPublic();
-  // Nunca exibe itens sem estoque na vitrine principal da Home
+  // Regra de vitrine: itens sem estoque nunca aparecem nos destaques da Home
   const availableProducts = allPublicProducts.filter(
     (p) => p.isActive && p.stock > 0
   );
 
-  // Destaques da semana: prioriza itens marcados pelo lojista como destaque (com estoque > 0),
-  // intercalando várias lojas para formar uma vitrine compartilhada.
+  // 3) Destaques da semana: prioriza itens marcados pelo lojista (isFeatured = true),
+  // intercalando várias lojas para formar uma vitrine justa e compartilhada.
   const featuredInStock = availableProducts.filter((p) => p.isFeatured);
   const weeklyHighlights = interleaveByStore(
     featuredInStock.length > 0
@@ -78,6 +79,7 @@ export default async function HomePage() {
     8
   );
 
+  // 4) Seção específica de frios e laticínios (somente itens com estoque > 0)
   const dairyAndDeli = interleaveByStore(
     availableProducts.filter(
       (p) => p.categoryName === "Frios, Queijos & Laticínios"
@@ -85,7 +87,8 @@ export default async function HomePage() {
     4
   );
 
-  // Lista dinâmica das demais lojas ativas no banco (se sobrar só a principal, exibe ela também)
+  // 5) "Outras lojas na vizinhança": exibe dinamicamente os comércios ativos
+  // (se existir apenas a loja principal cadastrada, exibe ela mesma para não ficar vazio)
   const otherStores = stores.filter((s) => s.id !== primaryStore?.id);
   const neighborhoodStores =
     otherStores.length > 0 ? otherStores.slice(0, 6) : stores;

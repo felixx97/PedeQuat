@@ -29,6 +29,31 @@ export async function GET(request: Request) {
     );
   }
 
+  // Verifica se a loja ainda está pendente (evita sobrescrever se o admin já decidiu no painel ou em outro e-mail)
+  const existing = await storesRepo.findById(payload.storeId);
+  if (!existing) {
+    return NextResponse.redirect(new URL("/admin", request.url));
+  }
+
+  if (existing.status !== "PENDING") {
+    const statusLabel =
+      existing.status === "APPROVED"
+        ? "já foi aprovada e está ativa"
+        : existing.status === "DISABLED"
+        ? "está atualmente desativada"
+        : "já foi recusada anteriormente";
+    return new NextResponse(
+      `<!doctype html><html lang="pt-BR"><body style="font-family:sans-serif;padding:40px;background:#F9FAF8;color:#1E293B;text-align:center;">
+        <div style="max-width:480px;margin:0 auto;background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:28px;">
+          <h1 style="color:#1B6B44;margin-top:0;">Solicitação já analisada</h1>
+          <p style="line-height:1.5;">A loja <strong>${existing.name}</strong> ${statusLabel}. Nenhuma alteração duplicada foi aplicada.</p>
+          <a href="/admin" style="display:inline-block;margin-top:16px;padding:12px 20px;background:#1B6B44;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold;">Ir para o Painel Admin</a>
+        </div>
+      </body></html>`,
+      { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
+    );
+  }
+
   const nextStatus = payload.action === "APPROVE" ? "APPROVED" : "REJECTED";
   const updated = await storesRepo.setApprovalStatus(payload.storeId, nextStatus);
 

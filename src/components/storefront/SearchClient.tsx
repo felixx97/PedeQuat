@@ -72,6 +72,7 @@ export function SearchClient({
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>(DEFAULT_RECENT);
 
+  // 1) Recupera o histórico de buscas recentes salvo localmente no celular do morador
   useEffect(() => {
     try {
       const saved = localStorage.getItem(RECENT_KEY);
@@ -80,10 +81,11 @@ export function SearchClient({
         if (Array.isArray(parsed)) setRecent(parsed);
       }
     } catch {
-      // Ignora
+      // Ignora em modo anônimo sem acesso ao localStorage
     }
   }, []);
 
+  /** Salva um termo pesquisado no topo do histórico local (máximo de 6 itens). */
   const saveRecent = (term: string) => {
     const clean = term.trim();
     if (clean.length < 2) return;
@@ -98,6 +100,7 @@ export function SearchClient({
     });
   };
 
+  /** Remove um único item do histórico de buscas recentes. */
   const removeRecent = (term: string) => {
     setRecent((prev) => {
       const next = prev.filter((item) => item !== term);
@@ -110,6 +113,7 @@ export function SearchClient({
     });
   };
 
+  /** Limpa completamente a lista de buscas recentes. */
   const clearRecent = () => {
     setRecent([]);
     try {
@@ -119,7 +123,8 @@ export function SearchClient({
     }
   };
 
-  // Filtragem instantânea no cliente sobre o catálogo já carregado do servidor (super rápido em 3G!)
+  // 2) Filtra lojas no navegador sobre o catálogo já vindo do SSR (resposta instantânea mesmo em 3G)
+  //    Quando "onlyOpen" está ativo, usa o motor real de horário de Quatipuru (`evaluateStoreOpenStatus`).
   const filteredStores = useMemo(() => {
     const q = query.trim().toLowerCase();
     return initialStores.filter((store) => {
@@ -141,6 +146,7 @@ export function SearchClient({
     });
   }, [initialStores, query, activeFilter, onlyOpen]);
 
+  // 3) Filtra produtos pelo nome, marca/origem, categoria ou nome da loja
   const filteredProducts = useMemo(() => {
     if (activeFilter === "lojas") return [];
     const q = query.trim().toLowerCase();

@@ -22,10 +22,13 @@ export function StoreDetailClient({
   categories: StoreSectionCategory[];
   products: Product[];
 }) {
+  // Estado da aba selecionada e do termo digitado na busca interna da loja
   const [selectedCategory, setSelectedCategory] = useState("todas");
   const [query, setQuery] = useState("");
+  // Cor principal definida pelo lojista nas configurações (ou verde padrão do PedeQuat)
   const brandColor = store.brandColor || "#1B6B44";
 
+  // Filtra o catálogo da loja pela seção escolhida + texto digitado pelo morador
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return products.filter((p) => {

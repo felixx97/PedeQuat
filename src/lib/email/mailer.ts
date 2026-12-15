@@ -17,14 +17,15 @@ import nodemailer from "nodemailer";
 import type { EmailNotificationLog, Store, UserRecord } from "@/types/domain";
 import {
   createApprovalActionToken,
-  getAdminApprovalEmail,
+  getAdminApprovalEmails,
 } from "@/lib/auth/session";
 
 export async function sendMerchantApprovalEmail(params: {
   store: Store;
   owner: UserRecord;
 }): Promise<EmailNotificationLog> {
-  const adminEmail = getAdminApprovalEmail();
+  const adminEmails = getAdminApprovalEmails();
+  const recipientsHeader = adminEmails.join(", ");
   const baseUrl =
     process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
     "http://localhost:3000";
@@ -52,9 +53,9 @@ export async function sendMerchantApprovalEmail(params: {
     `• Endereço: ${params.store.address} — ${params.store.neighborhood}`,
     `• Chave Pix: ${params.store.pixKey}`,
     "",
-    `Aprovar loja agora: ${approveUrl}`,
+    `Gerenciar e aprovar no painel (recomendado): ${baseUrl}/admin`,
+    `Ou aprovar direto por link: ${approveUrl}`,
     `Recusar solicitação: ${rejectUrl}`,
-    `Ou gerenciar no painel: ${baseUrl}/admin`,
   ].join("\n");
 
   const htmlBody = `
@@ -69,10 +70,11 @@ export async function sendMerchantApprovalEmail(params: {
         <p style="margin: 4px 0;"><strong>Chave Pix:</strong> ${params.store.pixKey}</p>
       </div>
       <div style="margin: 20px 0;">
-        <a href="${approveUrl}" style="display:inline-block; background:#1B6B44; color:#FFFFFF; padding:12px 20px; border-radius:10px; text-decoration:none; font-weight:bold; margin-right:8px;">Aprovar Comércio</a>
-        <a href="${rejectUrl}" style="display:inline-block; background:#DC2626; color:#FFFFFF; padding:12px 20px; border-radius:10px; text-decoration:none; font-weight:bold;">Recusar</a>
+        <a href="${baseUrl}/admin" style="display:inline-block; background:#1B6B44; color:#FFFFFF; padding:12px 20px; border-radius:10px; text-decoration:none; font-weight:bold; margin-right:8px;">Abrir Painel Admin</a>
+        <a href="${approveUrl}" style="display:inline-block; background:#0F766E; color:#FFFFFF; padding:12px 16px; border-radius:10px; text-decoration:none; font-weight:bold; margin-right:8px;">Aprovar Agora</a>
+        <a href="${rejectUrl}" style="display:inline-block; background:#DC2626; color:#FFFFFF; padding:12px 16px; border-radius:10px; text-decoration:none; font-weight:bold;">Recusar</a>
       </div>
-      <p style="font-size: 12px; color: #64748B;">Você também pode revisar todas as solicitações em <a href="${baseUrl}/admin">${baseUrl}/admin</a>.</p>
+      <p style="font-size: 12px; color: #64748B;">Se você aprovar pelo painel ou por qualquer um dos seus e-mails, a decisão já vale para todos e não precisa repetir.</p>
     </div>
   `;
 
@@ -93,7 +95,7 @@ export async function sendMerchantApprovalEmail(params: {
 
       await transporter.sendMail({
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: adminEmail,
+        to: recipientsHeader,
         subject,
         text: textBody,
         html: htmlBody,
@@ -105,13 +107,13 @@ export async function sendMerchantApprovalEmail(params: {
     }
   } else {
     console.info(
-      `[PedeQuat Mailer] Prévia de e-mail gerada para ${adminEmail} (SMTP ainda não configurado).`
+      `[PedeQuat Mailer] Prévia de e-mail gerada para ${recipientsHeader} (SMTP ainda não configurado).`
     );
   }
 
   return {
     id: `mail-${Date.now()}`,
-    to: adminEmail,
+    to: recipientsHeader,
     subject,
     storeId: params.store.id,
     storeName: params.store.name,

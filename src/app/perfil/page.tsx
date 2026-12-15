@@ -87,6 +87,7 @@ export default function ProfilePage() {
 
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
 
+  // 1) Sincroniza os campos do formulário assim que a sessão do usuário é carregada
   useEffect(() => {
     if (user) {
       setName(user.name);
@@ -99,6 +100,7 @@ export default function ProfilePage() {
     }
   }, [user]);
 
+  // 2) Busca os 2 pedidos mais recentes para exibir no cartão de destaque "Meus Pedidos"
   useEffect(() => {
     if (!user) return;
     const codes = recentOrderCodes.map((c) => c.replace(/^#/, "")).join(",");
@@ -110,6 +112,7 @@ export default function ProfilePage() {
       .catch(() => setRecentOrders([]));
   }, [user, recentOrderCodes]);
 
+  // 3) Calcula a porcentagem de preenchimento do perfil para incentivar o cliente a completar endereço/foto
   const profileCompletion = useMemo(() => {
     const checks = [
       { label: "Foto de perfil", ok: Boolean(avatarUrl.trim()) },

@@ -42,11 +42,23 @@ function getAuthSecret(): string {
   return secret;
 }
 
-/** Retorna o e-mail oficial do administrador a partir das variáveis de ambiente. */
+/**
+ * Retorna TODOS os e-mails de administradores configurados em
+ * `ADMIN_APPROVAL_EMAIL` (aceita múltiplos e-mails separados por vírgula ou
+ * ponto e vírgula, ex.: "admin@pedequat.com.br,abrahammfelixx@gmail.com").
+ */
+export function getAdminApprovalEmails(): string[] {
+  const raw = process.env.ADMIN_APPROVAL_EMAIL || "admin@pedequat.com.br";
+  const parsed = raw
+    .split(/[;,]/)
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set(parsed.length > 0 ? parsed : ["admin@pedequat.com.br"]));
+}
+
+/** Retorna o e-mail principal do administrador (primeiro da lista). */
 export function getAdminApprovalEmail(): string {
-  return (process.env.ADMIN_APPROVAL_EMAIL || "admin@pedequat.local")
-    .trim()
-    .toLowerCase();
+  return getAdminApprovalEmails()[0];
 }
 
 /** Assina uma string Base64URL com HMAC-SHA256 usando a chave secreta do servidor. */
