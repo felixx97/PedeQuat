@@ -81,6 +81,7 @@ export function MerchantOrdersClient({
     status?: OrderStatus;
     courierId?: string;
     toggleItemId?: string;
+    confirmPix?: boolean;
   }) => {
     setBusyOrderId(payload.orderId);
     try {
@@ -299,6 +300,37 @@ export function MerchantOrdersClient({
                             Math.max(0, order.changeForCents - order.totalCents)
                           )}
                         </p>
+                      )}
+                      {order.paymentMethod === "PIX" && (
+                        <div className="mt-2 border-t border-amber-200/80 pt-2">
+                          {order.paymentConfirmedAt ? (
+                            <p className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-extrabold text-[#1B6B44]">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Pix confirmado no extrato (
+                              {formatDateTimeBR(order.paymentConfirmedAt)})
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-amber-900">
+                                Confira no app do banco se o Pix caiu:
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  patchOrder({
+                                    orderId: order.id,
+                                    confirmPix: true,
+                                  })
+                                }
+                                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#1B6B44] px-3 font-display text-[11px] font-extrabold text-white hover:bg-[#145335] disabled:opacity-60"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                Confirmar Pix Recebido
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       )}
                       {order.paymentMethod === "CARD" &&
                         order.fulfillmentType === "DELIVERY" && (

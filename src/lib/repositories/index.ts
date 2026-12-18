@@ -261,6 +261,7 @@ function mapOrder(r: RowDataPacket, items: OrderItem[]): Order {
     status: r.status as OrderStatus,
     items,
     createdAt: String(r.created_at),
+    paymentConfirmedAt: r.payment_confirmed_at ?? undefined,
     preparingAt: r.preparing_at ?? undefined,
     dispatchedAt: r.dispatched_at ?? undefined,
     deliveredAt: r.delivered_at ?? undefined,
@@ -2381,6 +2382,7 @@ export const ordersRepo = {
       status?: OrderStatus;
       courierId?: string;
       toggleItemId?: string;
+      confirmPix?: boolean;
     }
   ): Promise<Order | null> {
     if (isMysqlEnabled()) {
@@ -2388,6 +2390,10 @@ export const ordersRepo = {
       if (!order || order.storeId !== storeId) return null;
 
       const pool = await ensureMysqlReady();
+
+      if (patch.confirmPix && !order.paymentConfirmedAt) {
+        order.paymentConfirmedAt = new Date().toISOString();
+      }
 
       if (patch.toggleItemId) {
         const item = order.items.find((i) => i.id === patch.toggleItemId);
@@ -2453,7 +2459,7 @@ export const ordersRepo = {
         `UPDATE orders SET
           status = ?, courier_id = ?, courier_name = ?, courier_phone = ?,
           courier_vehicle = ?, courier_rating = ?, courier_completed_count = ?,
-          preparing_at = ?, dispatched_at = ?, delivered_at = ?
+          payment_confirmed_at = ?, preparing_at = ?, dispatched_at = ?, delivered_at = ?
          WHERE id = ? AND store_id = ?`,
         [
           order.status,
@@ -2463,6 +2469,7 @@ export const ordersRepo = {
           order.courierVehicle ?? null,
           order.courierRating ?? null,
           order.courierCompletedCount ?? null,
+          order.paymentConfirmedAt ?? null,
           order.preparingAt ?? null,
           order.dispatchedAt ?? null,
           order.deliveredAt ?? null,
@@ -2479,6 +2486,10 @@ export const ordersRepo = {
         (o) => o.id === orderId && o.storeId === storeId
       );
       if (!order) return null;
+
+      if (patch.confirmPix && !order.paymentConfirmedAt) {
+        order.paymentConfirmedAt = new Date().toISOString();
+      }
 
       if (patch.toggleItemId) {
         const item = order.items.find((i) => i.id === patch.toggleItemId);

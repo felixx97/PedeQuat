@@ -220,6 +220,7 @@ model Order {
   totalCents           Int
   status               OrderStatus     @default(RECEIVED)
   createdAt            DateTime        @default(now())
+  paymentConfirmedAt   DateTime? @map("payment_confirmed_at")
   preparingAt          DateTime?
   dispatchedAt         DateTime?
   deliveredAt          DateTime?

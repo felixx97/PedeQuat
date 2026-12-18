@@ -28,7 +28,12 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/context/AuthContext";
-import { STORE_CATEGORIES } from "@/lib/format";
+import {
+  STORE_CATEGORIES,
+  formatCurrencyMask,
+  formatOpeningHoursRange,
+  parseCurrencyMaskToCents,
+} from "@/lib/format";
 import type { StoreCategorySlug } from "@/types/domain";
 
 export default function BecomePartnerPage() {
@@ -47,7 +52,9 @@ export default function BecomePartnerPage() {
     neighborhood: "",
     whatsapp: "",
     pixKey: "",
-    openingHours: "07:00 às 19:00",
+    openTime: "07:00",
+    closeTime: "19:00",
+    is24h: false,
     acceptsDelivery: true,
     acceptsPickup: true,
     deliveryFeeReais: "0,00",
@@ -70,11 +77,7 @@ export default function BecomePartnerPage() {
     setSubmitting(true);
 
     try {
-      const feeNum = Number(
-        form.deliveryFeeReais.replace(/[^\d,.-]/g, "").replace(",", ".")
-      );
-      const deliveryFeeCents =
-        Number.isNaN(feeNum) || feeNum < 0 ? 0 : Math.round(feeNum * 100);
+      const deliveryFeeCents = parseCurrencyMaskToCents(form.deliveryFeeReais);
 
       const res = await fetch("/api/merchant-applications", {
         method: "POST",
@@ -91,7 +94,11 @@ export default function BecomePartnerPage() {
           neighborhood: form.neighborhood,
           whatsapp: form.whatsapp || form.ownerPhone,
           pixKey: form.pixKey,
-          openingHours: form.openingHours,
+          openingHours: formatOpeningHoursRange(
+            form.openTime,
+            form.closeTime,
+            form.is24h
+          ),
           acceptsDelivery: form.acceptsDelivery,
           acceptsPickup: form.acceptsPickup,
           deliveryFeeCents,
@@ -352,33 +359,84 @@ export default function BecomePartnerPage() {
                   className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm outline-none focus:border-[#1B6B44]"
                 />
               </div>
-              <div>
-                <label className="text-xs font-bold text-slate-600">
-                  Horário de Funcionamento *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.openingHours}
-                  onChange={(e) =>
-                    setForm({ ...form, openingHours: e.target.value })
-                  }
-                  placeholder="07:00 às 19:00"
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44]"
-                />
+              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-[#F9FAF8] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700">
+                      Horário de Funcionamento *
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Selecione no relógio — controla Aberto/Fechado automaticamente.
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={form.is24h}
+                      onChange={(e) =>
+                        setForm({ ...form, is24h: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-[#1B6B44]"
+                    />
+                    Funciona 24 horas
+                  </label>
+                </div>
+
+                {!form.is24h && (
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-500">
+                        Abre às
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={form.openTime}
+                        onChange={(e) =>
+                          setForm({ ...form, openTime: e.target.value })
+                        }
+                        className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm outline-none focus:border-[#1B6B44]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-500">
+                        Fecha às
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={form.closeTime}
+                        onChange={(e) =>
+                          setForm({ ...form, closeTime: e.target.value })
+                        }
+                        className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm outline-none focus:border-[#1B6B44]"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
-              <div>
+
+              <div className="sm:col-span-2">
                 <label className="text-xs font-bold text-slate-600">
-                  Taxa de Entrega (R$ — 0,00 p/ grátis)
+                  Taxa de Entrega (R$ — deixe 0,00 para grátis)
                 </label>
-                <input
-                  type="text"
-                  value={form.deliveryFeeReais}
-                  onChange={(e) =>
-                    setForm({ ...form, deliveryFeeReais: e.target.value })
-                  }
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm outline-none focus:border-[#1B6B44]"
-                />
+                <div className="relative mt-1">
+                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.deliveryFeeReais}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        deliveryFeeReais: formatCurrencyMask(e.target.value),
+                      })
+                    }
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] pl-10 pr-3.5 font-mono text-sm font-bold outline-none focus:border-[#1B6B44] focus:bg-white"
+                  />
+                </div>
               </div>
               <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-[#F9FAF8] p-3 text-xs font-bold">
                 <input

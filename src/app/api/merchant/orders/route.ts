@@ -25,6 +25,7 @@ const patchOrderSchema = z.object({
     .optional(),
   courierId: z.string().optional(),
   toggleItemId: z.string().optional(),
+  confirmPix: z.boolean().optional(),
 });
 
 export async function GET() {
@@ -55,6 +56,7 @@ export async function PATCH(request: Request) {
       status: parsed.data.status,
       courierId: parsed.data.courierId,
       toggleItemId: parsed.data.toggleItemId,
+      confirmPix: parsed.data.confirmPix,
     }
   );
 

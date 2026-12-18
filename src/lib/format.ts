@@ -23,6 +23,46 @@ export function formatBRL(cents: number): string {
   }).format(cents / 100);
 }
 
+/**
+ * Máscara automática de moeda brasileira (estilo caixa/banco) para inputs:
+ * - Digita "8" -> "0,08"
+ * - Digita "890" -> "8,90"
+ * - Digita "125000" -> "1.250,00"
+ * Evita que o lojista precise digitar vírgula ou ponto manualmente.
+ */
+export function formatCurrencyMask(raw: string, allowEmpty = false): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return allowEmpty ? "" : "0,00";
+  const cents = Math.min(Number(digits), 99_999_999);
+  if (allowEmpty && cents === 0) return "";
+  return (cents / 100).toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/**
+ * Converte um valor formatado pela máscara brasileira ("1.250,00" ou "8,90")
+ * diretamente para centavos inteiros (125000 ou 890), sem erro de ponto flutuante.
+ */
+export function parseCurrencyMaskToCents(masked: string): number {
+  const digits = masked.replace(/\D/g, "");
+  if (!digits) return 0;
+  return Math.min(Number(digits), 99_999_999);
+}
+
+/** Converte centavos numéricos (ex.: 890) para a máscara inicial do input ("8,90"). */
+export function centsToCurrencyMask(
+  cents?: number | null,
+  allowEmpty = false
+): string {
+  if (!cents || cents <= 0) return allowEmpty ? "" : "0,00";
+  return (cents / 100).toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 /** Calcula o percentual de desconto entre preço normal e preço promocional. */
 export function calcDiscountPercent(
   priceCents: number,

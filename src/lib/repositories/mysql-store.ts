@@ -321,6 +321,29 @@ async function ensureStoreExtraColumns(pool: Pool): Promise<void> {
   }
 }
 
+async function ensureOrderExtraColumns(pool: Pool): Promise<void> {
+  const columns: Array<{ name: string; definition: string }> = [
+    { name: "payment_confirmed_at", definition: "VARCHAR(40) NULL" },
+  ];
+
+  const [existing] = await pool.query<RowDataPacket[]>(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders'`
+  );
+  const existingNames = new Set(
+    existing.map((r) => String(r.COLUMN_NAME).toLowerCase())
+  );
+
+  for (const col of columns) {
+    if (!existingNames.has(col.name)) {
+      await pool.execute(
+        `ALTER TABLE orders ADD COLUMN ${col.name} ${col.definition}`
+      );
+    }
+  }
+}
+
 async function bootstrapMysqlDatabase(): Promise<void> {
   const pool = getMysqlPool();
 
@@ -331,6 +354,7 @@ async function bootstrapMysqlDatabase(): Promise<void> {
   // Evolução segura de schema: garante novas colunas opcionais em bancos já criados
   await ensureUserExtraColumns(pool);
   await ensureStoreExtraColumns(pool);
+  await ensureOrderExtraColumns(pool);
 
   // Verifica se o banco já foi populado (seed inicial só roda uma vez)
   const [rows] = await pool.query<RowDataPacket[]>(

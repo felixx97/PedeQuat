@@ -212,6 +212,8 @@ export interface Order {
   status: OrderStatus;
   items: OrderItem[];
   createdAt: string;
+  /** Preenchido quando o pagamento Pix é confirmado pela loja (ou futuro webhook bancário). */
+  paymentConfirmedAt?: string;
   preparingAt?: string;
   dispatchedAt?: string;
   deliveredAt?: string;

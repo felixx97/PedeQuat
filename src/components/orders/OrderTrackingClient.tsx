@@ -64,11 +64,14 @@ export function OrderTrackingClient({
   const [order, setOrder] = useState<Order>(initialOrder);
   const [showReceipt, setShowReceipt] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [checkingReturn, setCheckingReturn] = useState(false);
 
-  // Polling leve a cada 5s para refletir ao vivo o avanço de status pelo lojista
+  // Polling leve a cada 5s + verificação instantânea ao voltar do app do banco (visibilitychange)
   useEffect(() => {
     if (order.status === "DELIVERED" || order.status === "CANCELLED") return;
-    const interval = setInterval(async () => {
+
+    const fetchLatest = async (fromAppReturn = false) => {
+      if (fromAppReturn) setCheckingReturn(true);
       try {
         const res = await fetch(
           `/api/orders/${encodeURIComponent(order.code.replace(/^#/, ""))}`,
@@ -80,9 +83,30 @@ export function OrderTrackingClient({
         }
       } catch {
         // Silencioso em rede móvel instável
+      } finally {
+        if (fromAppReturn) {
+          setTimeout(() => setCheckingReturn(false), 900);
+        }
+      }
+    };
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchLatest(false);
       }
     }, 5000);
-    return () => clearInterval(interval);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void fetchLatest(true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [order.code, order.status]);
 
   const manualRefresh = async () => {
@@ -197,18 +221,60 @@ export function OrderTrackingClient({
         </div>
       )}
 
-      {/* QR Code Pix + Copia e Cola com valor exato do pedido */}
+      {/* Status do Pagamento Pix: confirmado pela loja OU QR Code + Copia e Cola */}
       {order.paymentMethod === "PIX" &&
-        storePixKey &&
-        order.status !== "DELIVERED" &&
-        order.status !== "CANCELLED" && (
-          <PixPaymentBox
-            pixKey={storePixKey}
-            storeName={order.storeName}
-            amountCents={order.totalCents}
-            orderCode={order.code}
-          />
-        )}
+        order.status !== "CANCELLED" &&
+        (order.paymentConfirmedAt ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 shadow-xs">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1B6B44] text-white">
+              <CheckCircle2 className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="font-display text-sm font-extrabold text-[#1B6B44]">
+                Pagamento Pix confirmado pela loja!
+              </p>
+              <p className="mt-0.5 text-xs text-emerald-900">
+                Recebimento de <strong>{formatBRL(order.totalCents)}</strong>{" "}
+                validado por {order.storeName} às{" "}
+                {formatTimeBR(order.paymentConfirmedAt)}.
+              </p>
+            </div>
+          </div>
+        ) : (
+          storePixKey &&
+          order.status !== "DELIVERED" && (
+            <div className="space-y-2.5">
+              {checkingReturn && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1B6B44] shadow-xs">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  Verificando atualização do pagamento e status do pedido...
+                </div>
+              )}
+
+              <PixPaymentBox
+                pixKey={storePixKey}
+                storeName={order.storeName}
+                amountCents={order.totalCents}
+                orderCode={order.code}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs">
+                <span className="font-bold text-amber-900">
+                  Aguardando confirmação do Pix pela loja após o pagamento.
+                </span>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B6B44] px-3 py-1.5 font-display text-[11px] font-extrabold text-white hover:bg-[#145335]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  Já paguei • Enviar comprovante
+                </a>
+              </div>
+            </div>
+          )
+        ))}
 
       {/* Cartão Principal de Status (Figura 6) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">

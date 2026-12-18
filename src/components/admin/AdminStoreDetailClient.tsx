@@ -52,10 +52,13 @@ import type {
 import {
   ORDER_STATUS_META,
   STORE_CATEGORIES,
+  centsToCurrencyMask,
   formatBRL,
+  formatCurrencyMask,
   formatDateTimeBR,
   formatOpeningHoursRange,
   getStoreLogoUrl,
+  parseCurrencyMaskToCents,
   parseOpeningHours,
 } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
@@ -134,9 +137,7 @@ export function AdminStoreDetailClient({
     openTime: parsedHours?.openTime ?? "07:00",
     closeTime: parsedHours?.closeTime ?? "20:00",
     is24h: parsedHours?.is24h ?? false,
-    deliveryFeeReais: (initialStore.deliveryFeeCents / 100)
-      .toFixed(2)
-      .replace(".", ","),
+    deliveryFeeReais: centsToCurrencyMask(initialStore.deliveryFeeCents),
     isOpen: initialStore.isOpen,
     status: initialStore.status,
     featuredPromoTitle: initialStore.featuredPromoTitle ?? "",
@@ -214,11 +215,7 @@ export function AdminStoreDetailClient({
     setSavingStore(true);
     setStoreSaved(false);
     try {
-      const feeNum = Number(
-        form.deliveryFeeReais.replace(/[^\d,.-]/g, "").replace(",", ".")
-      );
-      const deliveryFeeCents =
-        Number.isNaN(feeNum) || feeNum < 0 ? 0 : Math.round(feeNum * 100);
+      const deliveryFeeCents = parseCurrencyMaskToCents(form.deliveryFeeReais);
 
       const res = await fetch(`/api/admin/stores/${store.id}`, {
         method: "PATCH",
@@ -251,6 +248,7 @@ export function AdminStoreDetailClient({
         const data = await res.json();
         setStore(data.store);
         setStoreSaved(true);
+        setTimeout(() => setStoreSaved(false), 4500);
       }
     } finally {
       setSavingStore(false);
@@ -297,10 +295,7 @@ export function AdminStoreDetailClient({
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(
-      newProd.priceReais.replace(/[^\d,.-]/g, "").replace(",", ".")
-    );
-    const priceCents = Math.round((Number.isNaN(num) ? 0 : num) * 100);
+    const priceCents = parseCurrencyMaskToCents(newProd.priceReais);
     if (priceCents <= 0) return;
 
     setSavingProd(true);
@@ -338,6 +333,8 @@ export function AdminStoreDetailClient({
           isFeatured: false,
         });
         setShowAddProduct(false);
+        setStoreSaved(true);
+        setTimeout(() => setStoreSaved(false), 4000);
       }
     } finally {
       setSavingProd(false);
@@ -813,14 +810,23 @@ export function AdminStoreDetailClient({
               <label className="text-xs font-bold text-slate-600">
                 Taxa de Entrega (R$)
               </label>
-              <input
-                type="text"
-                value={form.deliveryFeeReais}
-                onChange={(e) =>
-                  setForm({ ...form, deliveryFeeReais: e.target.value })
-                }
-                className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 font-mono text-sm"
-              />
+              <div className="relative mt-1">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+                  R$
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={form.deliveryFeeReais}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      deliveryFeeReais: formatCurrencyMask(e.target.value),
+                    })
+                  }
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] pl-9 pr-3 font-mono text-sm font-bold"
+                />
+              </div>
             </div>
             <div className="sm:col-span-2">
               <label className="text-xs font-bold text-slate-600">
@@ -894,6 +900,19 @@ export function AdminStoreDetailClient({
             </label>
           </div>
 
+          {storeSaved && (
+            <>
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs font-extrabold text-[#1B6B44]">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                Todas as alterações foram salvas com sucesso!
+              </div>
+              <div className="fixed bottom-20 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-[#1B6B44] px-4 py-3 font-display text-xs font-extrabold text-white shadow-xl md:bottom-6">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                Informações salvas com sucesso!
+              </div>
+            </>
+          )}
+
           <button
             type="submit"
             disabled={savingStore}
@@ -937,16 +956,25 @@ export function AdminStoreDetailClient({
                 }
                 className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm"
               />
-              <input
-                type="text"
-                required
-                placeholder="Preço (R$) ex.: 9,90 *"
-                value={newProd.priceReais}
-                onChange={(e) =>
-                  setNewProd({ ...newProd, priceReais: e.target.value })
-                }
-                className="h-10 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm"
-              />
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+                  R$
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  placeholder="0,00 *"
+                  value={newProd.priceReais}
+                  onChange={(e) =>
+                    setNewProd({
+                      ...newProd,
+                      priceReais: formatCurrencyMask(e.target.value, true),
+                    })
+                  }
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 font-mono text-sm font-bold"
+                />
+              </div>
               <input
                 type="text"
                 placeholder="Unidade (ex.: 500g, 1kg, Un)"

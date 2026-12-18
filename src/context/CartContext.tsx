@@ -135,6 +135,70 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     prevUserIdRef.current = currentId;
   }, [user?.id]);
 
+  // Valida a sacola salva no navegador contra o catálogo real do servidor:
+  // se a loja foi desativada/excluída ou o produto não existe mais, limpa automaticamente
+  // para evitar o "ícone fantasma" da sacola com itens inexistentes.
+  useEffect(() => {
+    if (!hydrated || !cart.storeId || cart.items.length === 0) return;
+
+    let cancelled = false;
+    fetch("/api/catalog", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const activeStores: Array<{ id: string }> = data.stores ?? [];
+        const activeProducts: Array<{
+          id: string;
+          storeId: string;
+          stock: number;
+          isActive: boolean;
+        }> = data.products ?? [];
+
+        const storeStillActive = activeStores.some(
+          (s) => s.id === cart.storeId
+        );
+        if (!storeStillActive) {
+          setCart(EMPTY_CART);
+          try {
+            localStorage.removeItem(CART_STORAGE_KEY);
+          } catch {
+            // Ignora
+          }
+          return;
+        }
+
+        const validProductIds = new Set(
+          activeProducts
+            .filter(
+              (p) => p.storeId === cart.storeId && p.isActive && p.stock > 0
+            )
+            .map((p) => p.id)
+        );
+        const remaining = cart.items.filter((item) =>
+          validProductIds.has(item.productId)
+        );
+        if (remaining.length !== cart.items.length) {
+          if (remaining.length === 0) {
+            setCart(EMPTY_CART);
+            try {
+              localStorage.removeItem(CART_STORAGE_KEY);
+            } catch {
+              // Ignora
+            }
+          } else {
+            setCart((prev) => ({ ...prev, items: remaining }));
+          }
+        }
+      })
+      .catch(() => {
+        // Silencioso em rede móvel instável
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, cart.storeId, cart.items.length]);
+
   // Persiste alterações na sacola
   useEffect(() => {
     if (!hydrated) return;

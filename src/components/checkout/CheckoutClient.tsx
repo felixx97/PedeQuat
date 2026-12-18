@@ -40,7 +40,11 @@ import {
 import type { FulfillmentType, PaymentMethod, Store } from "@/types/domain";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
-import { formatBRL } from "@/lib/format";
+import {
+  formatBRL,
+  formatCurrencyMask,
+  parseCurrencyMaskToCents,
+} from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
 import { PixPaymentBox } from "@/components/ui/PixPaymentBox";
 
@@ -65,12 +69,12 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
     [stores, cart.storeId]
   );
 
-  // Bloco 1: Entrega ou Retirada (RF05)
+  // Bloco 1: Entrega ou Retirada (RF05) — inicia vazio para não mostrar endereço fictício
   const [fulfillment, setFulfillment] = useState<FulfillmentType>("DELIVERY");
   const [editingAddress, setEditingAddress] = useState(false);
-  const [address, setAddress] = useState("Rua das Flores, 120");
-  const [neighborhood, setNeighborhood] = useState("Taperinha");
-  const [reference, setReference] = useState("Casa dos fundos");
+  const [address, setAddress] = useState("");
+  const [neighborhood, setNeighborhood] = useState("");
+  const [reference, setReference] = useState("");
 
   // Bloco 2: Pagamento local (RF06)
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
@@ -135,13 +139,17 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
     subtotalCents - discountCents + deliveryFeeCents
   );
 
-  // Converte texto em reais (ex.: "50,00") para centavos
+  // Se a sacola antiga apontar para uma loja que foi desativada ou excluída, limpa automaticamente
+  useEffect(() => {
+    if (cart.items.length > 0 && !currentStore) {
+      clearCart();
+    }
+  }, [cart.items.length, currentStore, clearCart]);
+
+  // Converte texto em reais (ex.: "50,00") para centavos usando máscara BRL
   const changeForCents = useMemo(() => {
     if (paymentMethod !== "CASH" || exactCash) return 0;
-    const normalized = changeInputReais.replace(/[^\d,.-]/g, "").replace(",", ".");
-    const num = Number(normalized);
-    if (Number.isNaN(num) || num <= 0) return 0;
-    return Math.round(num * 100);
+    return parseCurrencyMaskToCents(changeInputReais);
   }, [paymentMethod, exactCash, changeInputReais]);
 
   const changeDueCents = Math.max(0, changeForCents - totalCents);
@@ -171,10 +179,21 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
     setCouponFeedback(`Cupom ${data.coupon.code} aplicado!`);
   };
 
+  const hasAddress =
+    address.trim().length >= 4 && neighborhood.trim().length >= 2;
+
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentStore) return;
     setErrorMsg(null);
+
+    if (fulfillment === "DELIVERY" && !hasAddress) {
+      setEditingAddress(true);
+      setErrorMsg(
+        "Inclua sua rua/número e bairro para entrega (ou selecione Retirar no Balcão)."
+      );
+      return;
+    }
 
     if (paymentMethod === "CASH" && !exactCash && changeForCents < totalCents) {
       setErrorMsg(
@@ -540,21 +559,23 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
           )}
         </div>
 
-        {/* Edição rápida de endereço para entrega */}
+        {/* Endereço de entrega — sem endereço fixo; botão "Incluir seu endereço" quando vazio */}
         {fulfillment === "DELIVERY" && (
-          <div className="mt-3 rounded-xl border border-slate-200 bg-[#F9FAF8] p-3">
-            <div className="flex items-center justify-between">
+          <div className="mt-3 rounded-xl border border-slate-200 bg-[#F9FAF8] p-3.5">
+            <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-bold text-[#1E293B]">
                 <MapPin className="h-3.5 w-3.5 text-[#1B6B44]" />
                 Endereço de entrega
               </span>
-              <button
-                type="button"
-                onClick={() => setEditingAddress((v) => !v)}
-                className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
-              >
-                {editingAddress ? "Pronto" : "Alterar endereço"}
-              </button>
+              {hasAddress && (
+                <button
+                  type="button"
+                  onClick={() => setEditingAddress((v) => !v)}
+                  className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
+                >
+                  {editingAddress ? "Pronto" : "Alterar endereço"}
+                </button>
+              )}
             </div>
             {editingAddress ? (
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
@@ -567,7 +588,7 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
                     required
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Ex.: Rua das Flores, 120"
+                    placeholder="Ex.: Av. Principal, 120"
                     className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#1B6B44]"
                   />
                 </div>
@@ -580,7 +601,7 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
                     required
                     value={neighborhood}
                     onChange={(e) => setNeighborhood(e.target.value)}
-                    placeholder="Ex.: Taperinha / Centro"
+                    placeholder="Ex.: Centro / Taperinha"
                     className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#1B6B44]"
                   />
                 </div>
@@ -592,16 +613,42 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
                     type="text"
                     value={reference}
                     onChange={(e) => setReference(e.target.value)}
-                    placeholder="Ex.: Portão verde / casa dos fundos"
+                    placeholder="Ex.: Portão verde / próx. à praça"
                     className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#1B6B44]"
                   />
                 </div>
+                {hasAddress && (
+                  <div className="sm:col-span-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingAddress(false)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-4 font-display text-xs font-extrabold text-white"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      Confirmar endereço
+                    </button>
+                  </div>
+                )}
               </div>
-            ) : (
-              <p className="mt-1 text-xs text-slate-600">
+            ) : hasAddress ? (
+              <p className="mt-1.5 text-xs text-slate-600">
                 {address}, {neighborhood}
                 {reference ? ` (${reference})` : ""}
               </p>
+            ) : (
+              <div className="mt-2.5">
+                <p className="text-xs text-slate-500">
+                  Nenhum endereço informado ainda.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setEditingAddress(true)}
+                  className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#1B6B44] bg-white px-4 font-display text-xs font-extrabold text-[#1B6B44] transition hover:bg-emerald-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  Incluir seu endereço de entrega
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -696,11 +743,12 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
                 <input
                   id="change-input"
                   type="text"
+                  inputMode="numeric"
                   disabled={exactCash}
                   value={exactCash ? "" : changeInputReais}
                   onChange={(e) => {
                     setExactCash(false);
-                    setChangeInputReais(e.target.value);
+                    setChangeInputReais(formatCurrencyMask(e.target.value));
                   }}
                   placeholder="50,00"
                   className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-2 font-mono text-sm font-bold text-[#1E293B] outline-none focus:border-[#1B6B44] disabled:bg-slate-100"

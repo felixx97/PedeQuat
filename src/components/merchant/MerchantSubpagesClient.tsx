@@ -33,9 +33,12 @@ import type {
   StoreSectionCategory,
 } from "@/types/domain";
 import {
+  centsToCurrencyMask,
   formatBRL,
+  formatCurrencyMask,
   formatOpeningHoursRange,
   getStoreLogoUrl,
+  parseCurrencyMaskToCents,
   parseOpeningHours,
 } from "@/lib/format";
 
@@ -181,9 +184,7 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
     openTime: initialParsedHours?.openTime ?? "07:00",
     closeTime: initialParsedHours?.closeTime ?? "20:00",
     is24h: initialParsedHours?.is24h ?? false,
-    deliveryFeeReais: (initialStore.deliveryFeeCents / 100)
-      .toFixed(2)
-      .replace(".", ","),
+    deliveryFeeReais: centsToCurrencyMask(initialStore.deliveryFeeCents),
     estimatedTimeMin: initialStore.estimatedTimeMin,
     estimatedTimeMax: initialStore.estimatedTimeMax,
     acceptsDelivery: initialStore.acceptsDelivery,
@@ -252,11 +253,7 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
     setSaving(true);
     setSaved(false);
     try {
-      const feeNum = Number(
-        form.deliveryFeeReais.replace(/[^\d,.-]/g, "").replace(",", ".")
-      );
-      const deliveryFeeCents =
-        Number.isNaN(feeNum) || feeNum < 0 ? 0 : Math.round(feeNum * 100);
+      const deliveryFeeCents = parseCurrencyMaskToCents(form.deliveryFeeReais);
 
       const res = await fetch("/api/merchant/store", {
         method: "PATCH",
@@ -285,7 +282,10 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
           deliveryScheduleNote: form.deliveryScheduleNote,
         }),
       });
-      if (res.ok) setSaved(true);
+      if (res.ok) {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 4500);
+      }
     } finally {
       setSaving(false);
     }
@@ -622,14 +622,23 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
           <label className="text-xs font-bold text-slate-600">
             Taxa de Entrega (R$ — 0,00 para grátis)
           </label>
-          <input
-            type="text"
-            value={form.deliveryFeeReais}
-            onChange={(e) =>
-              setForm({ ...form, deliveryFeeReais: e.target.value })
-            }
-            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm outline-none focus:border-[#1B6B44]"
-          />
+          <div className="relative mt-1">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+              R$
+            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={form.deliveryFeeReais}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  deliveryFeeReais: formatCurrencyMask(e.target.value),
+                })
+              }
+              className="h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] pl-10 pr-3.5 font-mono text-sm font-bold outline-none focus:border-[#1B6B44] focus:bg-white"
+            />
+          </div>
         </div>
 
         <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-[#F9FAF8] p-3 text-xs font-bold">
@@ -655,6 +664,19 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
           Aceita retirada no balcão
         </label>
       </div>
+
+      {saved && (
+        <>
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs font-extrabold text-[#1B6B44]">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            Informações da loja salvas com sucesso!
+          </div>
+          <div className="fixed bottom-20 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-[#1B6B44] px-4 py-3 font-display text-xs font-extrabold text-white shadow-xl md:bottom-6">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            Informações salvas com sucesso!
+          </div>
+        </>
+      )}
 
       <button
         type="submit"
@@ -803,14 +825,11 @@ export function CouponsManager({
   const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
   const [discountPercent, setDiscountPercent] = useState(10);
-  const [minOrderReais, setMinOrderReais] = useState("20");
+  const [minOrderReais, setMinOrderReais] = useState("20,00");
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    const minCents = Math.max(
-      0,
-      Math.round(Number(minOrderReais.replace(",", ".")) * 100) || 0
-    );
+    const minCents = parseCurrencyMaskToCents(minOrderReais);
     const res = await fetch("/api/merchant/coupons", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -885,13 +904,21 @@ export function CouponsManager({
           className="h-11 rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-sm outline-none focus:border-[#1B6B44]"
         />
         <div className="flex gap-2">
-          <input
-            type="text"
-            value={minOrderReais}
-            onChange={(e) => setMinOrderReais(e.target.value)}
-            placeholder="Mínimo R$"
-            className="h-11 flex-1 rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-sm outline-none focus:border-[#1B6B44]"
-          />
+          <div className="relative flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+              R$
+            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={minOrderReais}
+              onChange={(e) =>
+                setMinOrderReais(formatCurrencyMask(e.target.value))
+              }
+              placeholder="0,00"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] pl-9 pr-3 font-mono text-sm font-bold outline-none focus:border-[#1B6B44]"
+            />
+          </div>
           <button
             type="submit"
             className="h-11 rounded-xl bg-[#1B6B44] px-4 font-display text-xs font-extrabold text-white"

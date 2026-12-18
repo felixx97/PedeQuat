@@ -42,7 +42,13 @@ import type {
   ProductUnitType,
   StoreSectionCategory,
 } from "@/types/domain";
-import { calcDiscountPercent, formatBRL } from "@/lib/format";
+import {
+  calcDiscountPercent,
+  centsToCurrencyMask,
+  formatBRL,
+  formatCurrencyMask,
+  parseCurrencyMaskToCents,
+} from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
 
 const PRESET_PHOTOS = [
@@ -71,18 +77,6 @@ const PRESET_PHOTOS = [
     url: "https://images.unsplash.com/photo-1590301157890-4815ed356bc4?auto=format&fit=crop&w=480&q=80",
   },
 ];
-
-function centsToInput(cents?: number): string {
-  if (!cents || cents <= 0) return "";
-  return (cents / 100).toFixed(2).replace(".", ",");
-}
-
-function inputToCents(val: string): number {
-  const clean = val.replace(/[^\d,.-]/g, "").replace(",", ".");
-  const num = Number(clean);
-  if (Number.isNaN(num) || num <= 0) return 0;
-  return Math.round(num * 100);
-}
 
 /** Comprime a foto no navegador (máx. 720px, WebP/JPEG leve) antes do upload. */
 async function compressImageFile(file: File): Promise<Blob> {
@@ -164,10 +158,10 @@ export function ProductFormClient({
   );
 
   const [priceStr, setPriceStr] = useState(
-    centsToInput(initialProduct?.priceCents)
+    centsToCurrencyMask(initialProduct?.priceCents, true)
   );
   const [promoStr, setPromoStr] = useState(
-    centsToInput(initialProduct?.promoPriceCents)
+    centsToCurrencyMask(initialProduct?.promoPriceCents, true)
   );
   const [stock, setStock] = useState(initialProduct?.stock ?? 20);
   const [lowStockAlert, setLowStockAlert] = useState(
@@ -186,10 +180,17 @@ export function ProductFormClient({
   );
 
   const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const priceCents = useMemo(() => inputToCents(priceStr), [priceStr]);
-  const promoCents = useMemo(() => inputToCents(promoStr), [promoStr]);
+  const priceCents = useMemo(
+    () => parseCurrencyMaskToCents(priceStr),
+    [priceStr]
+  );
+  const promoCents = useMemo(
+    () => parseCurrencyMaskToCents(promoStr),
+    [promoStr]
+  );
   const discountPct = calcDiscountPercent(priceCents, promoCents);
   const savingsCents =
     promoCents > 0 && promoCents < priceCents ? priceCents - promoCents : 0;
@@ -235,7 +236,7 @@ export function ProductFormClient({
     if (item.imageUrl) setImageUrl(item.imageUrl);
     if (item.description) setDescription(item.description);
     if (item.lastPriceCents > 0 && !priceStr) {
-      setPriceStr(centsToInput(item.lastPriceCents));
+      setPriceStr(centsToCurrencyMask(item.lastPriceCents, true));
     }
     setCatalogSuggestions([]);
     setCatalogQuery("");
@@ -304,7 +305,7 @@ export function ProductFormClient({
         if (data.item.imageUrl) setImageUrl(data.item.imageUrl);
         if (data.item.description) setDescription(data.item.description);
         if (data.item.suggestedPriceCents > 0) {
-          setPriceStr(centsToInput(data.item.suggestedPriceCents));
+          setPriceStr(centsToCurrencyMask(data.item.suggestedPriceCents, true));
         }
         setEanBanner(
           `Código ${data.item.ean} localizado (${data.source})! Campos principais e foto pré-carregados automaticamente.`
@@ -415,8 +416,15 @@ export function ProductFormClient({
         return;
       }
 
-      router.push("/lojista/produtos");
-      router.refresh();
+      setSavedNotice(
+        isEditing
+          ? "Alterações do produto salvas com sucesso!"
+          : "Produto cadastrado e salvo com sucesso!"
+      );
+      setTimeout(() => {
+        router.push("/lojista/produtos");
+        router.refresh();
+      }, 750);
     } finally {
       setSaving(false);
     }
@@ -800,27 +808,43 @@ export function ProductFormClient({
             <label className="text-xs font-bold text-slate-600">
               Preço Normal (R$) *
             </label>
-            <input
-              type="text"
-              required
-              value={priceStr}
-              onChange={(e) => setPriceStr(e.target.value)}
-              placeholder="8,90"
-              className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm font-bold outline-none focus:border-[#1B6B44] focus:bg-white"
-            />
+            <div className="relative mt-1">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+                R$
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                value={priceStr}
+                onChange={(e) =>
+                  setPriceStr(formatCurrencyMask(e.target.value, true))
+                }
+                placeholder="0,00"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] pl-9 pr-3 font-mono text-sm font-bold outline-none focus:border-[#1B6B44] focus:bg-white"
+              />
+            </div>
           </div>
 
           <div>
             <label className="text-xs font-bold text-slate-600">
               Preço Promocional (opcional)
             </label>
-            <input
-              type="text"
-              value={promoStr}
-              onChange={(e) => setPromoStr(e.target.value)}
-              placeholder="7,40"
-              className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 font-mono text-sm font-bold text-[#1B6B44] outline-none focus:border-[#1B6B44] focus:bg-white"
-            />
+            <div className="relative mt-1">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-emerald-600">
+                R$
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={promoStr}
+                onChange={(e) =>
+                  setPromoStr(formatCurrencyMask(e.target.value, true))
+                }
+                placeholder="0,00"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] pl-9 pr-3 font-mono text-sm font-bold text-[#1B6B44] outline-none focus:border-[#1B6B44] focus:bg-white"
+              />
+            </div>
           </div>
         </div>
 
@@ -953,6 +977,13 @@ export function ProductFormClient({
           />
         </div>
       </section>
+
+      {savedNotice && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs font-extrabold text-[#1B6B44]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {savedNotice}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
