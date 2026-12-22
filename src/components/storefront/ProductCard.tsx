@@ -2,18 +2,28 @@
 
 /**
  * =============================================================================
- * src/components/storefront/ProductCard.tsx — Cartão de Produto + Popup Fluido
+ * src/components/storefront/ProductCard.tsx — Cartão de Produto + Popup Portal
  * =============================================================================
  * - Foto nítida com selo de destaque ("Fresquinho", "-12%", "Quentinho")
  * - Botões rápidos `+` e `- qty +` com animação de "voar até a sacola"
- * - Ao tocar no produto, abre um bottom-sheet animado (`animate-sheet-up`)
- *   rolável para cima com a imagem inteira (`object-contain`, sem cortar!)
- *   e barra fixa inferior para adicionar à sacola.
+ * - Ao tocar no produto, abre um bottom-sheet montado via `createPortal` direto
+ *   no `document.body` (`z-[999]`): assim SEMPRE abre perfeitamente acima da
+ *   barra inferior flutuante, com imagem inteira + todos os detalhes visíveis
+ *   de imediato e toque na imagem para expandir em tela cheia!
  */
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Leaf, Minus, Plus, Store as StoreIcon, X } from "lucide-react";
+import {
+  Leaf,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  Store as StoreIcon,
+  X,
+} from "lucide-react";
 import type { Product } from "@/types/domain";
 import {
   calcDiscountPercent,
@@ -77,7 +87,6 @@ function animateFlyToCart(sourceEl: HTMLElement | null, imageUrl: string) {
 
   document.body.appendChild(ghost);
 
-  // Força o browser a pintar o frame inicial antes de aplicar o deslocamento final
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       const dx = targetX - (startX + 26);
@@ -109,7 +118,31 @@ export function ProductCard({
   const accent = brandColor || "#1B6B44";
   const { getQuantity, addItem, decrementItem } = useCart();
   const [openDetail, setOpenDetail] = useState(false);
+  const [imageExpanded, setImageExpanded] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const imageWrapRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Trava a rolagem do fundo enquanto o popup do produto está aberto e libera ao fechar
+  useEffect(() => {
+    if (!openDetail) {
+      setImageExpanded(false);
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenDetail(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [openDetail]);
 
   const qty = getQuantity(product.id);
   const effectivePrice = getEffectivePriceCents(product);
@@ -137,6 +170,163 @@ export function ProductCard({
     });
   };
 
+  // Modal renderizado via Portal no `document.body` para ficar SEMPRE acima do dock e header
+  const detailModal =
+    openDetail && mounted
+      ? createPortal(
+          <div
+            className="animate-fade-in fixed inset-0 z-[999] flex items-end justify-center bg-slate-900/60 backdrop-blur-[2px] p-0 sm:items-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setOpenDetail(false)}
+          >
+            <div
+              className="animate-sheet-up flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Cabeçalho fixo discreto com alça visual e botão X */}
+              <div className="relative flex shrink-0 items-center justify-center border-b border-slate-100 bg-white px-4 py-2.5">
+                <div className="h-1.5 w-11 rounded-full bg-slate-200 sm:hidden" />
+                <p className="hidden font-display text-xs font-extrabold uppercase tracking-wider text-slate-400 sm:block">
+                  Detalhes do Produto
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setOpenDetail(false)}
+                  aria-label="Fechar detalhes"
+                  className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Conteúdo rolável: imagem equilibrada (toque para expandir!) + todos os detalhes visíveis */}
+              <div className="flex-1 overflow-y-auto overscroll-contain">
+                <button
+                  type="button"
+                  onClick={() => setImageExpanded((v) => !v)}
+                  className={`group relative flex w-full items-center justify-center bg-[#F9FAF8] px-5 transition-all duration-300 ${
+                    imageExpanded ? "h-[56vh] py-4" : "h-48 py-3 sm:h-56"
+                  }`}
+                >
+                  <ProductImage
+                    src={product.imageUrl}
+                    alt={product.name}
+                    className="h-full w-full rounded-xl object-contain transition-transform duration-300"
+                  />
+                  {badgeText && (
+                    <span
+                      className={`absolute left-3.5 top-3 rounded-full px-2.5 py-0.5 font-display text-[11px] font-extrabold shadow-sm ${
+                        badgeText.startsWith("-") || badgeText === "Quentinho"
+                          ? "bg-[#F59E0B] text-white"
+                          : "bg-[#1B6B44] text-white"
+                      }`}
+                    >
+                      {badgeText}
+                    </span>
+                  )}
+                  <span className="absolute bottom-2.5 right-3 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-600 shadow-xs backdrop-blur-xs">
+                    {imageExpanded ? (
+                      <>
+                        <Minimize2 className="h-3 w-3" />
+                        Reduzir
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="h-3 w-3" />
+                        Ampliar foto
+                      </>
+                    )}
+                  </span>
+                  {product.isCommunitySeal && (
+                    <span className="absolute bottom-2.5 left-3.5 inline-flex items-center gap-1 rounded-full bg-[#1B6B44] px-2.5 py-0.5 font-display text-[10px] font-bold text-white shadow">
+                      <Leaf className="h-3 w-3" />
+                      Produção do Bairro
+                    </span>
+                  )}
+                </button>
+
+                <div className="space-y-2.5 px-5 py-4">
+                  <Link
+                    href={`/loja/${store.slug}`}
+                    onClick={() => setOpenDetail(false)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-[#1B6B44] hover:bg-emerald-100"
+                  >
+                    <StoreIcon className="h-3.5 w-3.5" />
+                    {store.name}
+                  </Link>
+
+                  <div>
+                    <h3 className="font-display text-lg font-extrabold leading-snug text-[#1E293B]">
+                      {product.name}
+                    </h3>
+                    <p className="mt-0.5 text-xs font-semibold text-slate-500">
+                      {product.unitLabel}
+                      {product.brandOrigin ? ` • ${product.brandOrigin}` : ""}
+                    </p>
+                  </div>
+
+                  {product.description && (
+                    <p className="rounded-xl border border-slate-100 bg-[#F9FAF8] p-3 text-xs leading-relaxed text-slate-600">
+                      {product.description}
+                    </p>
+                  )}
+
+                  {product.isCommunitySeal && product.communityProducer && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs text-emerald-900">
+                      <strong>Origem comunitária:</strong>{" "}
+                      {product.communityProducer}
+                    </div>
+                  )}
+
+                  <p className="text-[11px] font-medium text-slate-400">
+                    {outOfStock
+                      ? "Produto temporariamente esgotado nesta loja."
+                      : `${product.stock} unidade(s) disponível(is) em estoque.`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Rodapé fixo do popup: sempre 100% visível acima da área segura */}
+              <div className="pb-safe flex shrink-0 items-center justify-between gap-4 border-t border-slate-100 bg-white px-5 pt-3">
+                <div>
+                  {product.promoPriceCents &&
+                    product.promoPriceCents < product.priceCents && (
+                      <p className="text-xs text-slate-400 line-through">
+                        {formatBRL(product.priceCents)}
+                      </p>
+                    )}
+                  <p
+                    className="font-display text-2xl font-extrabold"
+                    style={{ color: accent }}
+                  >
+                    {formatBRL(effectivePrice)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={outOfStock}
+                  onClick={() => {
+                    handleAdd(false);
+                    setOpenDetail(false);
+                  }}
+                  style={!outOfStock ? { backgroundColor: accent } : undefined}
+                  className="min-h-12 flex-1 rounded-xl px-5 font-display text-sm font-extrabold text-white shadow-sm transition hover:opacity-95 active:scale-[0.98] disabled:bg-slate-200 disabled:text-slate-500"
+                >
+                  {outOfStock
+                    ? "Sem estoque"
+                    : qty > 0
+                    ? `Adicionar mais (${qty} na sacola)`
+                    : "Adicionar à sacola"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
     <>
       <article className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-100 bg-white p-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] transition hover:border-emerald-200 hover:shadow-sm">
@@ -151,7 +341,7 @@ export function ProductCard({
             <ProductImage
               src={product.imageUrl}
               alt={product.name}
-              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+              className="h-full w-full object-contain p-1 transition duration-300 group-hover:scale-105"
             />
             {badgeText && (
               <span
@@ -251,139 +441,7 @@ export function ProductCard({
         </div>
       </article>
 
-      {/* Popup / Bottom-Sheet Animado de Detalhe do Produto (imagem inteira sem cortes + rolagem suave) */}
-      {openDetail && (
-        <div
-          className="animate-fade-in fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/60 backdrop-blur-[2px] p-0 sm:items-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setOpenDetail(false)}
-        >
-          <div
-            className="animate-sheet-up flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Alça visual + cabeçalho fixo discreto */}
-            <div className="relative flex shrink-0 items-center justify-center border-b border-slate-100 bg-white px-4 py-2.5">
-              <div className="h-1.5 w-11 rounded-full bg-slate-200 sm:hidden" />
-              <p className="hidden font-display text-xs font-extrabold uppercase tracking-wider text-slate-400 sm:block">
-                Detalhes do Produto
-              </p>
-              <button
-                type="button"
-                onClick={() => setOpenDetail(false)}
-                aria-label="Fechar detalhes"
-                className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Área rolável completa: imagem inteira sem cortar + informações */}
-            <div className="flex-1 overflow-y-auto overscroll-contain">
-              <div className="relative flex min-h-[220px] w-full items-center justify-center bg-[#F9FAF8] p-5">
-                <ProductImage
-                  src={product.imageUrl}
-                  alt={product.name}
-                  className="max-h-[42vh] w-full rounded-2xl object-contain"
-                />
-                {badgeText && (
-                  <span
-                    className={`absolute left-4 top-4 rounded-full px-3 py-1 font-display text-xs font-extrabold shadow-sm ${
-                      badgeText.startsWith("-") || badgeText === "Quentinho"
-                        ? "bg-[#F59E0B] text-white"
-                        : "bg-[#1B6B44] text-white"
-                    }`}
-                  >
-                    {badgeText}
-                  </span>
-                )}
-                {product.isCommunitySeal && (
-                  <span className="absolute bottom-3 left-4 inline-flex items-center gap-1.5 rounded-full bg-[#1B6B44] px-3 py-1 font-display text-xs font-bold text-white shadow">
-                    <Leaf className="h-3.5 w-3.5" />
-                    Produção do Bairro
-                  </span>
-                )}
-              </div>
-
-              <div className="space-y-3 p-5">
-                <Link
-                  href={`/loja/${store.slug}`}
-                  onClick={() => setOpenDetail(false)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-[#1B6B44] hover:bg-emerald-100"
-                >
-                  <StoreIcon className="h-3.5 w-3.5" />
-                  {store.name}
-                </Link>
-
-                <div>
-                  <h3 className="font-display text-xl font-extrabold leading-tight text-[#1E293B]">
-                    {product.name}
-                  </h3>
-                  <p className="mt-1 text-sm text-slate-500">
-                    {product.unitLabel}
-                    {product.brandOrigin ? ` • ${product.brandOrigin}` : ""}
-                  </p>
-                </div>
-
-                {product.description && (
-                  <p className="rounded-2xl border border-slate-100 bg-[#F9FAF8] p-3.5 text-sm leading-relaxed text-slate-600">
-                    {product.description}
-                  </p>
-                )}
-
-                {product.isCommunitySeal && product.communityProducer && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
-                    <strong>Origem comunitária:</strong>{" "}
-                    {product.communityProducer}
-                  </div>
-                )}
-
-                <p className="text-xs text-slate-400">
-                  {outOfStock
-                    ? "Produto temporariamente esgotado nesta loja."
-                    : `${product.stock} unidade(s) disponível(is) em estoque.`}
-                </p>
-              </div>
-            </div>
-
-            {/* Rodapé fixo do popup: preço + botão adicionar */}
-            <div className="pb-safe flex shrink-0 items-center justify-between gap-4 border-t border-slate-100 bg-white px-5 pt-3.5">
-              <div>
-                {product.promoPriceCents &&
-                  product.promoPriceCents < product.priceCents && (
-                    <p className="text-xs text-slate-400 line-through">
-                      {formatBRL(product.priceCents)}
-                    </p>
-                  )}
-                <p
-                  className="font-display text-2xl font-extrabold"
-                  style={{ color: accent }}
-                >
-                  {formatBRL(effectivePrice)}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={outOfStock}
-                onClick={() => {
-                  handleAdd(false);
-                  setOpenDetail(false);
-                }}
-                style={!outOfStock ? { backgroundColor: accent } : undefined}
-                className="min-h-12 flex-1 rounded-xl px-5 font-display text-sm font-extrabold text-white shadow-sm transition hover:opacity-95 active:scale-[0.98] disabled:bg-slate-200 disabled:text-slate-500"
-              >
-                {outOfStock
-                  ? "Sem estoque"
-                  : qty > 0
-                  ? `Adicionar mais (${qty} na sacola)`
-                  : "Adicionar à sacola"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {detailModal}
     </>
   );
 }
