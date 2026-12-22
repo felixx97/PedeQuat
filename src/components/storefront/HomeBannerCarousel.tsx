@@ -2,30 +2,20 @@
 
 /**
  * =============================================================================
- * src/components/storefront/HomeBannerCarousel.tsx — Carrossel Animado da Home
+ * src/components/storefront/HomeBannerCarousel.tsx — Carrossel da Home
  * =============================================================================
- * Anima os próprios elementos, selos e frases promocionais dentro do banner
- * (estilo iFood, sem efeito artificial de luz passando), mantendo:
- * - Altura compacta (152px) e alinhamento perfeito com as Categorias abaixo
- * - Deslize nativo com o dedo + rotação automática suave no mobile
- * - Cenas internas animadas no banner da loja (selo superior, subtítulo e
- *   etiqueta inferior alternando com transição suave a cada 3,8s)
+ * Visual limpo, estável e proporcional (152px de altura):
+ * - Deslize nativo com o dedo (scroll snap horizontal) + rotação automática
+ *   suave entre os banners no mobile (pausa automaticamente ao tocar/arrastar).
+ * - Conteúdo fixo e legível dentro de cada card (sem elementos piscando).
+ * - Indicadores discretos em barra abaixo dos banners no mobile.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Clock, Flame, Sparkles, Tag, Truck } from "lucide-react";
+import { ArrowRight, Clock, Flame, Sparkles } from "lucide-react";
 import type { Store } from "@/types/domain";
 import { formatBRL, getStoreLogoUrl } from "@/lib/format";
-
-interface BannerScene {
-  topTag: string;
-  topIcon: "flame" | "truck" | "tag";
-  headline: string;
-  subtitle: string;
-  bottomBadge: string;
-  ctaLabel: string;
-}
 
 export function HomeBannerCarousel({
   featuredStore,
@@ -34,65 +24,13 @@ export function HomeBannerCarousel({
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pausedUntilRef = useRef(0);
-
   const [activeSlide, setActiveSlide] = useState(0);
-  const [sceneIdx, setSceneIdx] = useState(0);
 
   const brandColor = featuredStore?.brandColor || "#1B6B44";
   const storeLogo = featuredStore ? getStoreLogoUrl(featuredStore) : "";
   const totalSlides = featuredStore ? 2 : 1;
 
-  // Cenas promocionais que alternam elementos e palavras dentro do banner da loja
-  const storeScenes = useMemo<BannerScene[]>(() => {
-    if (!featuredStore) return [];
-    const freeDelivery = featuredStore.deliveryFeeCents === 0;
-    return [
-      {
-        topTag: "Ofertas do Bairro",
-        topIcon: "flame",
-        headline: featuredStore.name,
-        subtitle: featuredStore.featuredPromoTitle || featuredStore.shortTagline,
-        bottomBadge:
-          featuredStore.featuredPromoBadge ||
-          (freeDelivery
-            ? "Frete Grátis"
-            : `Entrega ${formatBRL(featuredStore.deliveryFeeCents)}`),
-        ctaLabel: "Pedir agora",
-      },
-      {
-        topTag: "Entrega Rápida",
-        topIcon: "truck",
-        headline: featuredStore.name,
-        subtitle:
-          featuredStore.deliveryScheduleNote ||
-          `Atendimento ${featuredStore.openingHours} • Separação no balcão`,
-        bottomBadge: freeDelivery
-          ? "Entrega Grátis na Vila"
-          : `${featuredStore.estimatedTimeMin}–${featuredStore.estimatedTimeMax} min`,
-        ctaLabel: "Ver ofertas",
-      },
-      {
-        topTag: "Pix, Cartão ou Dinheiro",
-        topIcon: "tag",
-        headline: featuredStore.name,
-        subtitle:
-          "Compre direto pelo celular com QR Code Pix e acompanhe ao vivo",
-        bottomBadge: "Peça sem baixar app",
-        ctaLabel: "Abrir loja",
-      },
-    ];
-  }, [featuredStore]);
-
-  // Alterna a cena (selo + texto + etiqueta) dentro do banner a cada 3,8s
-  useEffect(() => {
-    if (storeScenes.length <= 1) return;
-    const id = setInterval(() => {
-      setSceneIdx((prev) => (prev + 1) % storeScenes.length);
-    }, 3800);
-    return () => clearInterval(id);
-  }, [storeScenes.length]);
-
-  // Auto-rotação suave dos banners no mobile a cada 6,5 segundos (pausa se tocar/arrastar)
+  // Auto-rotação suave dos banners no mobile a cada 5,5s (pausa se o usuário interagir)
   useEffect(() => {
     if (totalSlides <= 1) return;
     const id = setInterval(() => {
@@ -104,7 +42,7 @@ export function HomeBannerCarousel({
       const targetLeft = next === 0 ? 0 : el.scrollWidth - el.clientWidth;
       el.scrollTo({ left: targetLeft, behavior: "smooth" });
       setActiveSlide(next);
-    }, 6500);
+    }, 5500);
     return () => clearInterval(id);
   }, [activeSlide, totalSlides]);
 
@@ -119,14 +57,6 @@ export function HomeBannerCarousel({
     pausedUntilRef.current = Date.now() + 9000;
   };
 
-  const currentScene = storeScenes[sceneIdx] ?? storeScenes[0];
-
-  const renderTopIcon = (kind: BannerScene["topIcon"]) => {
-    if (kind === "truck") return <Truck className="h-3 w-3 text-[#F59E0B]" />;
-    if (kind === "tag") return <Tag className="h-3 w-3 text-[#F59E0B]" />;
-    return <Flame className="h-3 w-3 text-[#F59E0B]" />;
-  };
-
   return (
     <div className="space-y-2">
       <div
@@ -136,8 +66,8 @@ export function HomeBannerCarousel({
         onPointerDown={pauseAutoRotate}
         className="no-scrollbar flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 md:grid md:grid-cols-2 md:overflow-visible md:px-0"
       >
-        {/* CARD 1 — Loja em Destaque com animação real de selos e textos internos */}
-        {featuredStore && currentScene && (
+        {/* CARD 1 — Loja em Destaque (conteúdo limpo e estável) */}
+        {featuredStore && (
           <Link
             href={`/loja/${featuredStore.slug}`}
             className="group relative flex h-[152px] w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl p-4 text-white shadow-sm transition hover:scale-[1.01] md:w-auto"
@@ -151,12 +81,9 @@ export function HomeBannerCarousel({
             }}
           >
             <div className="relative flex items-center justify-between gap-2">
-              <span
-                key={`tag-${sceneIdx}`}
-                className="animate-banner-pill inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-display text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-xs"
-              >
-                {renderTopIcon(currentScene.topIcon)}
-                {currentScene.topTag}
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-display text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-xs">
+                <Flame className="h-3 w-3 text-[#F59E0B]" />
+                Ofertas do Bairro
               </span>
               <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-[11px] font-semibold backdrop-blur-xs">
                 <Clock className="h-3 w-3" />
@@ -170,40 +97,34 @@ export function HomeBannerCarousel({
               <img
                 src={storeLogo}
                 alt={featuredStore.name}
-                className="h-12 w-12 shrink-0 rounded-xl border border-white/80 bg-white object-cover shadow-sm transition-transform duration-300 group-hover:scale-105"
+                className="h-12 w-12 shrink-0 rounded-xl border border-white/80 bg-white object-cover shadow-sm"
               />
               <div className="min-w-0 flex-1">
                 <h2 className="truncate font-display text-lg font-extrabold leading-tight">
-                  {currentScene.headline}
+                  {featuredStore.name}
                 </h2>
-                <p
-                  key={`sub-${sceneIdx}`}
-                  className="animate-banner-text mt-0.5 line-clamp-1 text-xs text-white/95"
-                >
-                  {currentScene.subtitle}
+                <p className="mt-0.5 line-clamp-1 text-xs text-white/95">
+                  {featuredStore.featuredPromoTitle || featuredStore.shortTagline}
                 </p>
               </div>
             </div>
 
             <div className="relative flex items-center justify-between gap-2">
-              <span
-                key={`badge-${sceneIdx}`}
-                className="animate-banner-pill rounded-full bg-[#F59E0B] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-slate-900 shadow-2xs"
-              >
-                {currentScene.bottomBadge}
+              <span className="rounded-full bg-[#F59E0B] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-slate-900 shadow-2xs">
+                {featuredStore.featuredPromoBadge ||
+                  (featuredStore.deliveryFeeCents === 0
+                    ? "Frete Grátis"
+                    : `Entrega ${formatBRL(featuredStore.deliveryFeeCents)}`)}
               </span>
-              <span
-                key={`cta-${sceneIdx}`}
-                className="animate-banner-text inline-flex items-center gap-1 font-display text-xs font-bold transition-transform group-hover:translate-x-0.5"
-              >
-                {currentScene.ctaLabel}
+              <span className="inline-flex items-center gap-1 font-display text-xs font-bold">
+                Pedir
                 <ArrowRight className="h-3.5 w-3.5" />
               </span>
             </div>
           </Link>
         )}
 
-        {/* CARD 2 — Banner "Cadastre sua loja" com a mesma altura limpa */}
+        {/* CARD 2 — Banner "Cadastre sua loja" */}
         <Link
           href="/seja-parceiro"
           className="group relative flex h-[152px] w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-r from-[#D97706] to-[#B45309] p-4 text-white shadow-sm transition hover:scale-[1.01] md:w-auto"
@@ -231,7 +152,7 @@ export function HomeBannerCarousel({
             <span className="rounded-full bg-white px-2.5 py-0.5 font-display text-[11px] font-extrabold text-[#B45309]">
               Sem taxas abusivas
             </span>
-            <span className="inline-flex items-center gap-1 font-display text-xs font-bold transition-transform group-hover:translate-x-0.5">
+            <span className="inline-flex items-center gap-1 font-display text-xs font-bold">
               Solicitar
               <ArrowRight className="h-3.5 w-3.5" />
             </span>
