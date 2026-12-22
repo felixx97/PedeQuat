@@ -104,3 +104,83 @@ h1, h2, h3, h4, .font-display {
 .animate-splash-bar {
   animation: splash-bar 0.9s ease-in-out infinite;
 }
+
+/* Fade suave para overlays e fundos de modais */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out both;
+}
+
+/* Transição leve ao entrar em páginas e popups */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: page-enter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Pulo sutil na barra da sacola quando um item voa para dentro dela */
+@keyframes cart-bump {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.045);
+  }
+  70% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-cart-bump {
+  animation: cart-bump 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Brilho diagonal animado estilo iFood nos banners da Home */
+@keyframes banner-shimmer {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  45%, 100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+.animate-banner-shimmer {
+  animation: banner-shimmer 4.8s ease-in-out infinite;
+}
+
+/* Transição suave para textos/selos promocionais que alternam no banner */
+@keyframes banner-text-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-banner-text {
+  animation: banner-text-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

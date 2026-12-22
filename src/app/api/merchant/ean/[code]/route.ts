@@ -124,35 +124,83 @@ export async function GET(
     });
   }
 
-  // 3. Consulta a API aberta Open Food Facts (timeout curto para não travar em internet lenta)
+  // 3. Consulta imagem limpa de estúdio no CDN Cosmos Bluesoft (padrão varejo BR)
+  //    em paralelo com metadados + imagem full-res do Open Food Facts.
+  const checkCosmosImage = async (): Promise<string | null> => {
+    try {
+      const cosmosUrl = `https://cdn-cosmos.bluesoft.com.br/products/${ean}`;
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 2500);
+      const r = await fetch(cosmosUrl, { method: "HEAD", signal: ctrl.signal });
+      clearTimeout(t);
+      const ct = r.headers.get("content-type") ?? "";
+      if (r.ok && ct.startsWith("image/")) {
+        return cosmosUrl;
+      }
+    } catch {
+      // Silencioso caso o CDN não tenha o EAN
+    }
+    return null;
+  };
+
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(
-      `https://world.openfoodfacts.org/api/v2/product/${ean}.json?fields=product_name,brands,quantity,image_front_small_url,generic_name_pt`,
-      { signal: controller.signal }
-    );
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const [cosmosImg, offRes] = await Promise.all([
+      checkCosmosImage(),
+      fetch(
+        `https://world.openfoodfacts.org/api/v2/product/${ean}.json?fields=product_name,product_name_pt,brands,quantity,image_front_url,image_url,selected_images,generic_name_pt`,
+        { signal: controller.signal }
+      ).catch(() => null),
+    ]);
     clearTimeout(timer);
 
-    if (res.ok) {
-      const data = await res.json();
+    if (offRes && offRes.ok) {
+      const data = await offRes.json();
       if (data?.status === 1 && data?.product) {
         const p = data.product;
+        // Prioriza foto limpa de estúdio (Cosmos BR) -> foto alta resolução Open Food Facts (evita miniaturas borradas)
+        const offHighRes =
+          p.selected_images?.front?.display?.pt ||
+          p.selected_images?.front?.display?.en ||
+          p.image_front_url ||
+          p.image_url ||
+          "";
         return NextResponse.json({
           found: true,
-          source: "Open Food Facts",
+          source: cosmosImg
+            ? "Cosmos Brasil + Open Food Facts"
+            : "Open Food Facts (Alta Resolução)",
           item: {
             ean,
-            name: p.product_name || "Produto localizado",
+            name: p.product_name_pt || p.product_name || "Produto localizado",
             brandOrigin: p.brands || "Marca local",
             unitLabel: p.quantity || "Unidade",
             unitType: "UNIT",
-            imageUrl: p.image_front_small_url || "/brand/product-fallback.svg",
+            imageUrl: cosmosImg || offHighRes || "",
             suggestedPriceCents: 0,
             description: p.generic_name_pt || "",
           },
         });
       }
+    }
+
+    // Mesmo se o Open Food Facts não tiver o nome, se o Cosmos tiver a foto oficial já entregamos ela!
+    if (cosmosImg) {
+      return NextResponse.json({
+        found: true,
+        source: "Cosmos Brasil (Foto Oficial)",
+        item: {
+          ean,
+          name: "",
+          brandOrigin: "",
+          unitLabel: "Unidade",
+          unitType: "UNIT",
+          imageUrl: cosmosImg,
+          suggestedPriceCents: 0,
+          description: "",
+        },
+      });
     }
   } catch {
     // Silencioso em caso de rede instável — devolve "não encontrado" para preenchimento manual

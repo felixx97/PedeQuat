@@ -12,7 +12,7 @@
  *   busca centralizada, links rápidos, botão de sacola e rodapé informativo.
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -48,6 +48,17 @@ export function AppShell({
   const { user } = useAuth();
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [desktopQuery, setDesktopQuery] = useState("");
+  const [cartBumping, setCartBumping] = useState(false);
+
+  // Animação de pulo suave na sacola quando um produto "voa" até ela
+  useEffect(() => {
+    const onBump = () => {
+      setCartBumping(true);
+      setTimeout(() => setCartBumping(false), 420);
+    };
+    window.addEventListener("pedequat:cart-bump", onBump);
+    return () => window.removeEventListener("pedequat:cart-bump", onBump);
+  }, []);
 
   const handleDesktopSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,7 +232,10 @@ export function AppShell({
 
             <Link
               href="/sacola"
-              className="flex h-11 items-center gap-2 rounded-xl bg-[#1B6B44] px-4 font-display text-sm font-bold text-white shadow-sm hover:bg-[#145335]"
+              data-cart-target="desktop"
+              className={`flex h-11 items-center gap-2 rounded-xl bg-[#1B6B44] px-4 font-display text-sm font-bold text-white shadow-sm hover:bg-[#145335] ${
+                cartBumping ? "animate-cart-bump" : ""
+              }`}
             >
               <ShoppingBag className="h-4 w-4" />
               <span>{totalItems > 0 ? formatBRL(subtotalCents) : "Sacola"}</span>
@@ -252,8 +266,8 @@ export function AppShell({
         </div>
       </header>
 
-      {/* Conteúdo principal (com espaço inferior no mobile para a sacola + bottom nav) */}
-      <main className="mx-auto w-full max-w-6xl flex-1 pb-36 md:px-6 md:pb-12">
+      {/* Conteúdo principal (com espaço inferior no mobile para dock flutuante + sacola) */}
+      <main className="animate-page-enter mx-auto w-full max-w-6xl flex-1 pb-40 md:px-6 md:pb-12">
         {children}
       </main>
 
@@ -282,13 +296,16 @@ export function AppShell({
       </footer>
 
       {/* =====================================================================
-          BARRA FLUTUANTE DA SACOLA (Mobile — Fiel à Figura 3 do TCC / RF04)
+          BARRA FLUTUANTE DA SACOLA (Mobile — acima do dock flutuante)
       ====================================================================== */}
       {!hideFloatingCart && totalItems > 0 && pathname !== "/sacola" && (
-        <div className="fixed bottom-[76px] left-0 right-0 z-30 px-4 md:hidden">
+        <div className="fixed bottom-[88px] left-0 right-0 z-30 px-4 md:hidden">
           <Link
             href="/sacola"
-            className="mx-auto flex max-w-lg items-center justify-between rounded-2xl bg-[#1E293B] px-3.5 py-2.5 text-white shadow-xl"
+            data-cart-target="mobile"
+            className={`mx-auto flex max-w-md items-center justify-between rounded-2xl bg-[#1E293B] px-3.5 py-2.5 text-white shadow-xl ${
+              cartBumping ? "animate-cart-bump" : ""
+            }`}
           >
             <div className="flex items-center gap-3">
               <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/10">
@@ -321,37 +338,37 @@ export function AppShell({
       )}
 
       {/* =====================================================================
-          BOTTOM NAVIGATION BAR (Mobile — Fiel às Figuras 3, 4 e 7 do TCC)
+          BOTTOM NAVIGATION BAR FLUTUANTE (Mobile — destaque estilo Instagram)
       ====================================================================== */}
       <nav
         aria-label="Navegação principal"
-        className="pb-safe fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 md:hidden"
       >
-        <div className="mx-auto flex max-w-lg items-center justify-around px-2 pt-2">
+        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-around rounded-2xl border border-slate-200/90 bg-white/95 px-1.5 py-1.5 shadow-[0_10px_32px_rgba(15,23,42,0.16)] backdrop-blur-xl">
           <MobileNavItem
             href="/"
             label="Início"
             active={pathname === "/"}
-            icon={<Home className="h-5 w-5" />}
+            icon={<Home className="h-[19px] w-[19px]" />}
           />
           <MobileNavItem
             href="/busca"
             label="Busca"
             active={pathname.startsWith("/busca")}
-            icon={<Search className="h-5 w-5" />}
+            icon={<Search className="h-[19px] w-[19px]" />}
           />
           <MobileNavItem
             href="/pedidos"
             label="Pedidos"
             active={pathname.startsWith("/pedidos")}
-            icon={<ClipboardList className="h-5 w-5" />}
+            icon={<ClipboardList className="h-[19px] w-[19px]" />}
           />
           {isMerchant && (
             <MobileNavItem
               href="/lojista"
               label="Admin"
               active={pathname.startsWith("/lojista")}
-              icon={<Store className="h-5 w-5" />}
+              icon={<Store className="h-[19px] w-[19px]" />}
             />
           )}
           {isAdmin && (
@@ -359,7 +376,7 @@ export function AppShell({
               href="/admin"
               label="Admin"
               active={pathname.startsWith("/admin")}
-              icon={<ShieldCheck className="h-5 w-5" />}
+              icon={<ShieldCheck className="h-[19px] w-[19px]" />}
             />
           )}
           <MobileNavItem
@@ -368,7 +385,7 @@ export function AppShell({
             active={
               pathname.startsWith("/perfil") || pathname.startsWith("/entrar")
             }
-            icon={<User className="h-5 w-5" />}
+            icon={<User className="h-[19px] w-[19px]" />}
           />
         </div>
       </nav>
@@ -462,18 +479,14 @@ function MobileNavItem({
   return (
     <Link
       href={href}
-      className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-bold transition ${
-        active ? "text-[#1B6B44]" : "text-slate-500 hover:text-slate-700"
+      className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${
+        active
+          ? "bg-[#1B6B44] text-white shadow-xs"
+          : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
       }`}
     >
-      <span
-        className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
-          active ? "bg-emerald-50 text-[#1B6B44]" : ""
-        }`}
-      >
-        {icon}
-      </span>
-      <span className="font-display">{label}</span>
+      <span className="flex h-5 w-5 items-center justify-center">{icon}</span>
+      <span className="font-display leading-none">{label}</span>
     </Link>
   );
 }

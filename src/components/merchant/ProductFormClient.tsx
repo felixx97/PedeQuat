@@ -24,6 +24,8 @@ import {
   Box,
   Camera,
   CheckCircle2,
+  ExternalLink,
+  Image as ImageIcon,
   Leaf,
   Loader2,
   Minus,
@@ -125,13 +127,18 @@ export function ProductFormClient({
   const [scannerError, setScannerError] = useState<string | null>(null);
   const scannerRef = useRef<{ stop: () => Promise<void> } | null>(null);
 
+  // Novo produto inicia SEM imagem pré-carregada (placeholder vazio, sem foto de tomate)
   const [imageUrl, setImageUrl] = useState(
-    initialProduct?.imageUrl ?? PRESET_PHOTOS[0].url
+    initialProduct?.imageUrl &&
+      initialProduct.imageUrl !== "/brand/product-fallback.svg"
+      ? initialProduct.imageUrl
+      : ""
   );
   const [showPhotoPresets, setShowPhotoPresets] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   // Busca inteligente no Catálogo Mestre Comunitário (por nome/marca)
   const [catalogQuery, setCatalogQuery] = useState("");
@@ -280,7 +287,8 @@ export function ProductFormClient({
       setUploadError("Falha ao processar a foto. Tente outra imagem.");
     } finally {
       setUploadingPhoto(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (galleryInputRef.current) galleryInputRef.current.value = "";
+      if (cameraInputRef.current) cameraInputRef.current.value = "";
     }
   };
 
@@ -298,9 +306,9 @@ export function ProductFormClient({
       const data = await res.json();
       if (data.found && data.item) {
         setEan(data.item.ean);
-        setName(data.item.name);
-        setBrandOrigin(data.item.brandOrigin);
-        setUnitLabel(data.item.unitLabel);
+        if (data.item.name) setName(data.item.name);
+        if (data.item.brandOrigin) setBrandOrigin(data.item.brandOrigin);
+        if (data.item.unitLabel) setUnitLabel(data.item.unitLabel);
         setUnitType(data.item.unitType ?? "UNIT");
         if (data.item.imageUrl) setImageUrl(data.item.imageUrl);
         if (data.item.description) setDescription(data.item.description);
@@ -308,7 +316,7 @@ export function ProductFormClient({
           setPriceStr(centsToCurrencyMask(data.item.suggestedPriceCents, true));
         }
         setEanBanner(
-          `Código ${data.item.ean} localizado (${data.source})! Campos principais e foto pré-carregados automaticamente.`
+          `Código ${data.item.ean} localizado (${data.source})! Confira a foto e os dados abaixo.`
         );
       } else {
         setEanBanner(
@@ -591,52 +599,111 @@ export function ProductFormClient({
         </div>
       </section>
 
-      {/* BLOCO 2 — Foto do Produto */}
+      {/* BLOCO 2 — Foto do Produto (começa vazia + botões separados Câmera / Galeria) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <h2 className="font-display text-sm font-extrabold text-[#1E293B]">
-          Foto do Produto
-        </h2>
-        <div className="mt-3 flex items-center gap-3.5">
-          <ProductImage
-            src={imageUrl}
-            alt={name || "Prévia do produto"}
-            className="h-20 w-20 shrink-0 rounded-2xl border border-slate-200 object-cover"
-          />
-          <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-sm font-extrabold text-[#1E293B]">
+            Foto do Produto
+          </h2>
+          {imageUrl.trim() && (
+            <button
+              type="button"
+              onClick={() => setImageUrl("")}
+              className="text-[11px] font-bold text-rose-600 hover:underline"
+            >
+              Remover foto
+            </button>
+          )}
+        </div>
+        <div className="mt-3 flex flex-col gap-3.5 sm:flex-row sm:items-center">
+          {imageUrl.trim() ? (
+            <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-[#F9FAF8] p-1">
+              <ProductImage
+                src={imageUrl}
+                alt={name || "Prévia do produto"}
+                className="h-full w-full rounded-xl object-contain"
+              />
+            </div>
+          ) : (
+            <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-slate-300 bg-[#F9FAF8] text-slate-400">
+              <ImageIcon className="h-7 w-7" />
+              <span className="font-display text-[10px] font-bold">
+                Sem foto
+              </span>
+            </div>
+          )}
+
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {/* Input dedicado para abrir a câmera traseira na hora */}
             <input
-              ref={fileInputRef}
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handlePhotoUpload}
+              className="hidden"
+            />
+            {/* Input dedicado para escolher da galeria do celular/PC */}
+            <input
+              ref={galleryInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp"
               onChange={handlePhotoUpload}
               className="hidden"
             />
+
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={uploadingPhoto}
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-3 font-display text-xs font-bold text-white hover:bg-[#145335] disabled:opacity-60"
+                onClick={() => cameraInputRef.current?.click()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-3.5 font-display text-xs font-extrabold text-white hover:bg-[#145335] disabled:opacity-60"
               >
                 {uploadingPhoto ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Upload className="h-3.5 w-3.5" />
+                  <Camera className="h-3.5 w-3.5" />
                 )}
-                {uploadingPhoto ? "Otimizando..." : "Enviar foto do aparelho"}
+                {uploadingPhoto ? "Otimizando..." : "Tirar foto agora"}
               </button>
+
+              <button
+                type="button"
+                disabled={uploadingPhoto}
+                onClick={() => galleryInputRef.current?.click()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 font-display text-xs font-extrabold text-[#1B6B44] hover:bg-emerald-100 disabled:opacity-60"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Escolher da galeria
+              </button>
+
+              {name.trim().length >= 2 && (
+                <a
+                  href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(
+                    `${name} ${brandOrigin} produto fundo branco`.trim()
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-10 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 font-display text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Buscar no Google
+                </a>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowPhotoPresets((v) => !v)}
-                className="inline-flex h-9 items-center rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 font-display text-xs font-bold text-[#1B6B44] hover:bg-emerald-100"
+                className="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 font-display text-xs font-bold text-slate-600 hover:bg-slate-100"
               >
-                {showPhotoPresets ? "Ocultar galeria" : "Galeria rápida"}
+                {showPhotoPresets ? "Ocultar modelos" : "Fotos prontas"}
               </button>
             </div>
             <input
               type="text"
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="URL da foto ou envie pelo botão acima"
+              placeholder="Ou cole o link direto da imagem (opcional)"
               className="h-9 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-xs outline-none focus:border-[#1B6B44]"
             />
             {uploadError && (

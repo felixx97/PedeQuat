@@ -19,7 +19,11 @@ import { AppShell } from "@/components/layout/AppShell";
 import { HomeBannerCarousel } from "@/components/storefront/HomeBannerCarousel";
 import { HomeCategories } from "@/components/storefront/HomeCategories";
 import { ProductCard } from "@/components/storefront/ProductCard";
-import { evaluateStoreOpenStatus, getStoreLogoUrl } from "@/lib/format";
+import {
+  evaluateStoreOpenStatus,
+  formatBRL,
+  getStoreLogoUrl,
+} from "@/lib/format";
 import { productsRepo, storesRepo } from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
@@ -79,13 +83,18 @@ export default async function HomePage() {
     8
   );
 
-  // 4) Seção específica de frios e laticínios (somente itens com estoque > 0)
-  const dairyAndDeli = interleaveByStore(
-    availableProducts.filter(
-      (p) => p.categoryName === "Frios, Queijos & Laticínios"
-    ),
-    4
-  );
+  // 4) Vitrine individual por loja cadastrada (Mercadinho do Abraão e todas as
+  //    futuras lojas aprovadas que tiverem produtos ativos com estoque > 0)
+  const storeShowcases = stores
+    .map((store) => ({
+      store,
+      openStatus: evaluateStoreOpenStatus(store),
+      products: availableProducts
+        .filter((p) => p.storeId === store.id)
+        .slice(0, 4),
+    }))
+    .filter((entry) => entry.products.length > 0)
+    .slice(0, 6);
 
   // 5) "Outras lojas na vizinhança": exibe dinamicamente os comércios ativos
   // (se existir apenas a loja principal cadastrada, exibe ela mesma para não ficar vazio)
@@ -202,42 +211,69 @@ export default async function HomePage() {
           </section>
         )}
 
-        {/* Frios, Queijos & Laticínios */}
-        {dairyAndDeli.length > 0 && (
-          <section className="px-4 md:px-0">
-            <div className="mb-3 flex items-end justify-between">
-              <div>
-                <h2 className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#1E293B] md:text-lg">
-                  Frios, Queijos &amp; Laticínios
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Fatiados frescos do dia e laticínios selecionados
-                </p>
-              </div>
+        {/* Vitrines por Loja Cadastrada (Mercadinho do Abraão e futuras lojas) */}
+        {storeShowcases.map(({ store, openStatus, products }) => (
+          <section key={store.id} className="px-4 md:px-0">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <Link
-                href="/busca?q=frios"
-                className="font-display text-xs font-bold text-[#1B6B44] hover:underline"
+                href={`/loja/${store.slug}`}
+                className="flex min-w-0 items-center gap-2.5 group"
               >
-                Ver todos
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={getStoreLogoUrl(store)}
+                  alt={store.name}
+                  className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 bg-white object-cover shadow-2xs"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="truncate font-display text-base font-extrabold text-[#1E293B] group-hover:text-[#1B6B44] md:text-lg">
+                      {store.name}
+                    </h2>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        openStatus.isOpenNow
+                          ? "bg-emerald-50 text-[#1B6B44]"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {openStatus.isOpenNow ? "Aberto" : "Fechado"}
+                    </span>
+                  </div>
+                  <p className="truncate text-xs text-slate-500">
+                    {store.estimatedTimeMin}–{store.estimatedTimeMax} min •{" "}
+                    {store.deliveryFeeCents === 0
+                      ? "Frete grátis"
+                      : `Entrega ${formatBRL(store.deliveryFeeCents)}`}
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href={`/loja/${store.slug}`}
+                className="inline-flex shrink-0 items-center gap-0.5 font-display text-xs font-bold text-[#1B6B44] hover:underline"
+              >
+                Ver loja
+                <ChevronRight className="h-3.5 w-3.5" />
               </Link>
             </div>
 
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-              {dairyAndDeli.map((item) => (
+              {products.map((item) => (
                 <ProductCard
                   key={item.id}
                   product={item}
-                  showStoreLink={stores.length > 1}
+                  brandColor={store.brandColor}
                   store={{
-                    id: item.storeId,
-                    name: item.storeName,
-                    slug: item.storeSlug,
+                    id: store.id,
+                    name: store.name,
+                    slug: store.slug,
                   }}
                 />
               ))}
             </div>
           </section>
-        )}
+        ))}
 
         {/* Outras Lojas na Vizinhança — lista dinâmica sincronizada com o banco */}
         {neighborhoodStores.length > 0 && (

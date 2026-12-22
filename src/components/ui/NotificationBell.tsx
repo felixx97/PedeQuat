@@ -77,6 +77,47 @@ function playAlertChime() {
   }
 }
 
+/**
+ * Dispara notificação nativa na barra do celular/computador.
+ * No Android Chrome (PWA), prioriza `ServiceWorkerRegistration.showNotification`
+ * (que suporta vibração e clique direto na tela do pedido); no desktop faz
+ * fallback para `new Notification`.
+ */
+async function dispatchNativeNotification(
+  title: string,
+  body: string,
+  href: string
+) {
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(title, {
+          body,
+          icon: "/brand/app-icon-192.png?v=4",
+          badge: "/brand/app-icon-192.png?v=4",
+          data: { url: href },
+        });
+        return;
+      }
+    }
+  } catch {
+    // Segue para fallback padrão
+  }
+
+  try {
+    new Notification(title, {
+      body,
+      icon: "/brand/app-icon-192.png?v=4",
+    });
+  } catch {
+    // Silencioso caso o navegador restrinja Notification fora do SW
+  }
+}
+
 export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const { user } = useAuth();
   const { recentOrderCodes } = useCart();
@@ -113,6 +154,11 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
       setBrowserPerm(Notification.permission);
     } else {
       setBrowserPerm("unsupported");
+    }
+
+    // Registra o Service Worker leve para habilitar notificações reais no Android PWA
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   }, []);
 
@@ -169,20 +215,11 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
           playAlertChime();
         }
 
-        if (
-          typeof window !== "undefined" &&
-          "Notification" in window &&
-          Notification.permission === "granted"
-        ) {
-          try {
-            new Notification(latest.title, {
-              body: latest.message,
-              icon: "/brand/app-icon-192.png?v=4",
-            });
-          } catch {
-            // Alguns Android PWAs exigem service worker; o toast + som já garantem o aviso
-          }
-        }
+        void dispatchNativeNotification(
+          latest.title,
+          latest.message,
+          latest.href
+        );
       }
     } catch {
       // Rede móvel instável — tenta novamente no próximo ciclo
@@ -246,10 +283,11 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
       setBrowserPerm(result);
       if (result === "granted") {
         playAlertChime();
-        new Notification("Alertas do PedeQuat ativados!", {
-          body: "Você será avisado sempre que chegar um novo pedido ou alerta de estoque.",
-          icon: "/brand/app-icon-192.png?v=4",
-        });
+        void dispatchNativeNotification(
+          "Alertas do PedeQuat ativados!",
+          "Você será avisado no celular sempre que houver novidades de pedidos ou estoque.",
+          user?.role === "MERCHANT" ? "/lojista/pedidos" : "/pedidos"
+        );
       }
     } catch {
       // Ignora

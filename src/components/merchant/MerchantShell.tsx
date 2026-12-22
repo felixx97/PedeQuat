@@ -252,12 +252,12 @@ export function MerchantShell({
         )}
       </div>
 
-      {/* Bottom Nav Mobile UNIFICADO (mesma barra do app: Início | Busca | Pedidos | Admin | Perfil) */}
+      {/* Bottom Nav Mobile FLUTUANTE UNIFICADO (mesma barra flutuante do app) */}
       <nav
         aria-label="Navegação principal"
-        className="pb-safe fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 md:hidden"
       >
-        <div className="mx-auto flex max-w-lg items-center justify-around px-2 pt-2">
+        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-around rounded-2xl border border-slate-200/90 bg-white/95 px-1.5 py-1.5 shadow-[0_10px_32px_rgba(15,23,42,0.16)] backdrop-blur-xl">
           {[
             { href: "/", label: "Início", icon: Home, active: false },
             { href: "/busca", label: "Busca", icon: Search, active: false },
@@ -280,20 +280,16 @@ export function MerchantShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-bold transition ${
+                className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${
                   item.active
-                    ? "text-[#1B6B44]"
-                    : "text-slate-500 hover:text-slate-700"
+                    ? "bg-[#1B6B44] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
                 }`}
               >
-                <span
-                  className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
-                    item.active ? "bg-emerald-50 text-[#1B6B44]" : ""
-                  }`}
-                >
-                  <Icon className="h-5 w-5" />
+                <span className="flex h-5 w-5 items-center justify-center">
+                  <Icon className="h-[19px] w-[19px]" />
                 </span>
-                <span className="font-display">{item.label}</span>
+                <span className="font-display leading-none">{item.label}</span>
               </Link>
             );
           })}

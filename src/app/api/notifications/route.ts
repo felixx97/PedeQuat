@@ -225,11 +225,8 @@ export async function GET(request: Request) {
       notifications.push({
         id: `customer-order-${order.id}-${order.status}`,
         kind: "ORDER",
-        priority:
-          order.status === "OUT_FOR_DELIVERY" ||
-          order.status === "READY_FOR_PICKUP"
-            ? "high"
-            : "medium",
+        // Toda evolução de status após "Recebido" (Em Separação, Saiu p/ Entrega, Pronto) dispara alerta ao cliente!
+        priority: order.status !== "RECEIVED" ? "high" : "medium",
         title: `Pedido ${order.code} • ${meta.label}`,
         message: `${order.storeName} — ${meta.description}`,
         href: `/pedidos/${encodeURIComponent(order.code.replace(/^#/, ""))}`,
