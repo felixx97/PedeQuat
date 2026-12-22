@@ -23,14 +23,28 @@ import React, {
   useState,
 } from "react";
 import { useAuth } from "@/context/AuthContext";
+import type { ProductUnitType } from "@/types/domain";
+import { KG_STEP_GRAMS, calcWeightedPriceCents } from "@/lib/format";
 
 export interface CartItem {
   productId: string;
   name: string;
   unitLabel: string;
   imageUrl: string;
+  /** Para itens UNIT/PACKAGE: preço unitário. Para itens KG: preço por 1 kg. */
   unitPriceCents: number;
   quantity: number;
+  unitType?: ProductUnitType;
+  /** Peso escolhido em gramas quando `unitType === "KG"` (ex.: 250, 500, 750, 1000, 2000). */
+  weightGrams?: number;
+}
+
+/** Calcula o valor total de uma linha da sacola (respeitando peso em gramas nos itens KG). */
+export function getCartItemLineTotalCents(item: CartItem): number {
+  if (item.unitType === "KG" && item.weightGrams && item.weightGrams > 0) {
+    return calcWeightedPriceCents(item.unitPriceCents, item.weightGrams);
+  }
+  return item.unitPriceCents * item.quantity;
 }
 
 export interface CartState {
@@ -50,9 +64,15 @@ interface CartContextValue {
   totalItems: number;
   subtotalCents: number;
   getQuantity: (productId: string) => number;
+  getWeightGrams: (productId: string) => number;
   addItem: (
     store: { id: string; name: string; slug: string },
     item: Omit<CartItem, "quantity">
+  ) => void;
+  setWeightItem: (
+    store: { id: string; name: string; slug: string },
+    item: Omit<CartItem, "quantity">,
+    weightGrams: number
   ) => void;
   decrementItem: (productId: string) => void;
   removeItem: (productId: string) => void;
@@ -222,13 +242,96 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         }
 
         const existing = prev.items.find((i) => i.productId === item.productId);
+        const isKg = item.unitType === "KG";
+        const initialGrams = item.weightGrams ?? 500;
         const nextItems = existing
           ? prev.items.map((i) =>
               i.productId === item.productId
-                ? { ...i, quantity: Math.min(99, i.quantity + 1) }
+                ? isKg
+                  ? {
+                      ...i,
+                      unitType: "KG" as const,
+                      quantity: 1,
+                      weightGrams: Math.min(
+                        50_000,
+                        (i.weightGrams ?? initialGrams) + KG_STEP_GRAMS
+                      ),
+                    }
+                  : { ...i, quantity: Math.min(99, i.quantity + 1) }
                 : i
             )
-          : [...prev.items, { ...item, quantity: 1 }];
+          : [
+              ...prev.items,
+              isKg
+                ? {
+                    ...item,
+                    unitType: "KG" as const,
+                    quantity: 1,
+                    weightGrams: initialGrams,
+                  }
+                : { ...item, quantity: 1 },
+            ];
+
+        return {
+          storeId: store.id,
+          storeName: store.name,
+          storeSlug: store.slug,
+          items: nextItems,
+        };
+      });
+    },
+    []
+  );
+
+  const setWeightItem = useCallback(
+    (
+      store: { id: string; name: string; slug: string },
+      item: Omit<CartItem, "quantity">,
+      weightGrams: number
+    ) => {
+      const clamped = Math.min(50_000, Math.round(weightGrams));
+      if (clamped < KG_STEP_GRAMS) {
+        setCart((prev) => {
+          const nextItems = prev.items.filter(
+            (i) => i.productId !== item.productId
+          );
+          if (nextItems.length === 0) return EMPTY_CART;
+          return { ...prev, items: nextItems };
+        });
+        return;
+      }
+
+      setCart((prev) => {
+        if (prev.storeId && prev.storeId !== store.id && prev.items.length > 0) {
+          setPendingSwitch({
+            targetStore: store,
+            item: { ...item, unitType: "KG", weightGrams: clamped },
+          });
+          return prev;
+        }
+
+        const existing = prev.items.find((i) => i.productId === item.productId);
+        const nextItems = existing
+          ? prev.items.map((i) =>
+              i.productId === item.productId
+                ? {
+                    ...i,
+                    ...item,
+                    unitType: "KG" as const,
+                    quantity: 1,
+                    weightGrams: clamped,
+                  }
+                : i
+            )
+          : [
+              ...prev.items,
+              {
+                ...item,
+                unitType: "KG" as const,
+                quantity: 1,
+                weightGrams: clamped,
+              },
+            ];
 
         return {
           storeId: store.id,
@@ -255,9 +358,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const decrementItem = useCallback((productId: string) => {
     setCart((prev) => {
       const nextItems = prev.items
-        .map((i) =>
-          i.productId === productId ? { ...i, quantity: i.quantity - 1 } : i
-        )
+        .map((i) => {
+          if (i.productId !== productId) return i;
+          if (i.unitType === "KG") {
+            const nextGrams = (i.weightGrams ?? 500) - KG_STEP_GRAMS;
+            return nextGrams < KG_STEP_GRAMS
+              ? { ...i, quantity: 0, weightGrams: 0 }
+              : { ...i, quantity: 1, weightGrams: nextGrams };
+          }
+          return { ...i, quantity: i.quantity - 1 };
+        })
         .filter((i) => i.quantity > 0);
 
       if (nextItems.length === 0) return EMPTY_CART;
@@ -295,6 +405,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [cart.items]
   );
 
+  const getWeightGrams = useCallback(
+    (productId: string) =>
+      cart.items.find((i) => i.productId === productId)?.weightGrams ?? 0,
+    [cart.items]
+  );
+
   const totalItems = useMemo(
     () => cart.items.reduce((acc, item) => acc + item.quantity, 0),
     [cart.items]
@@ -303,7 +419,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const subtotalCents = useMemo(
     () =>
       cart.items.reduce(
-        (acc, item) => acc + item.unitPriceCents * item.quantity,
+        (acc, item) => acc + getCartItemLineTotalCents(item),
         0
       ),
     [cart.items]
@@ -316,7 +432,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         totalItems,
         subtotalCents,
         getQuantity,
+        getWeightGrams,
         addItem,
+        setWeightItem,
         decrementItem,
         removeItem,
         clearCart,

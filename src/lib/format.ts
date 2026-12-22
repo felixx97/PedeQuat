@@ -63,6 +63,38 @@ export function centsToCurrencyMask(
   });
 }
 
+/** Passo padrão de fração para produtos vendidos por peso (250g = 0,25 kg). */
+export const KG_STEP_GRAMS = 250;
+
+/** Opções rápidas de peso exibidas ao cliente em produtos vendidos por Kg. */
+export const KG_QUICK_WEIGHTS = [250, 500, 750, 1000, 1500, 2000] as const;
+
+/**
+ * Formata gramas em rótulo humano brasileiro:
+ * - 250 -> "250g"
+ * - 500 -> "500g"
+ * - 1000 -> "1kg"
+ * - 1500 -> "1,5kg"
+ * - 1250 -> "1,25kg"
+ */
+export function formatWeightGrams(grams: number): string {
+  const safe = Math.max(KG_STEP_GRAMS, Math.round(grams));
+  if (safe < 1000) return `${safe}g`;
+  const kg = safe / 1000;
+  const formatted = Number.isInteger(kg)
+    ? String(kg)
+    : kg.toFixed(2).replace(/0$/, "").replace(".", ",");
+  return `${formatted}kg`;
+}
+
+/** Calcula o valor em centavos para um peso em gramas a partir do preço por 1 kg. */
+export function calcWeightedPriceCents(
+  pricePerKgCents: number,
+  weightGrams: number
+): number {
+  return Math.round((pricePerKgCents * weightGrams) / 1000);
+}
+
 /** Calcula o percentual de desconto entre preço normal e preço promocional. */
 export function calcDiscountPercent(
   priceCents: number,

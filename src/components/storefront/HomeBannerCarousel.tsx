@@ -66,11 +66,11 @@ export function HomeBannerCarousel({
         onPointerDown={pauseAutoRotate}
         className="no-scrollbar flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 md:grid md:grid-cols-2 md:overflow-visible md:px-0"
       >
-        {/* CARD 1 — Loja em Destaque (conteúdo limpo e estável) */}
+        {/* CARD 1 — Loja em Destaque (conteúdo 100% estático, zero piscar) */}
         {featuredStore && (
           <Link
             href={`/loja/${featuredStore.slug}`}
-            className="group relative flex h-[152px] w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl p-4 text-white shadow-sm transition hover:scale-[1.01] md:w-auto"
+            className="relative flex h-[152px] w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl p-4 text-white shadow-sm md:w-auto"
             style={{
               backgroundColor: brandColor,
               backgroundImage: featuredStore.bannerUrl
@@ -81,11 +81,11 @@ export function HomeBannerCarousel({
             }}
           >
             <div className="relative flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-display text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-xs">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-display text-[10px] font-extrabold uppercase tracking-wider">
                 <Flame className="h-3 w-3 text-[#F59E0B]" />
                 Ofertas do Bairro
               </span>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-[11px] font-semibold backdrop-blur-xs">
+              <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-[11px] font-semibold">
                 <Clock className="h-3 w-3" />
                 {featuredStore.estimatedTimeMin}–
                 {featuredStore.estimatedTimeMax} min
@@ -127,7 +127,7 @@ export function HomeBannerCarousel({
         {/* CARD 2 — Banner "Cadastre sua loja" */}
         <Link
           href="/seja-parceiro"
-          className="group relative flex h-[152px] w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-r from-[#D97706] to-[#B45309] p-4 text-white shadow-sm transition hover:scale-[1.01] md:w-auto"
+          className="relative flex h-[152px] w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-r from-[#D97706] to-[#B45309] p-4 text-white shadow-sm md:w-auto"
         >
           <div className="relative flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-display text-[10px] font-extrabold uppercase tracking-wider">

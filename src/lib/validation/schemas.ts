@@ -61,6 +61,8 @@ export const createOrderSchema = z.object({
       z.object({
         productId: z.string().min(1),
         quantity: z.number().int().min(1).max(99),
+        /** Peso escolhido em gramas para produtos vendidos por Kg (mín. 250g, máx. 50kg). */
+        weightGrams: z.number().int().min(250).max(50_000).optional(),
       })
     )
     .min(1, "Adicione pelo menos um produto à sacola."),

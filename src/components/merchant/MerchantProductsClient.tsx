@@ -183,6 +183,7 @@ export function MerchantProductsClient({
                   </p>
                   <p className="mt-1 font-display text-sm font-extrabold text-[#1B6B44]">
                     {formatBRL(getEffectivePriceCents(p))}
+                    {p.unitType === "KG" ? "/kg" : ""}
                   </p>
                 </div>
               </div>

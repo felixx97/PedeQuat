@@ -38,11 +38,13 @@ import {
   Trash2,
 } from "lucide-react";
 import type { FulfillmentType, PaymentMethod, Store } from "@/types/domain";
-import { useCart } from "@/context/CartContext";
+import { getCartItemLineTotalCents, useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import {
+  KG_STEP_GRAMS,
   formatBRL,
   formatCurrencyMask,
+  formatWeightGrams,
   parseCurrencyMaskToCents,
 } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
@@ -230,6 +232,9 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
           items: cart.items.map((item) => ({
             productId: item.productId,
             quantity: item.quantity,
+            ...(item.unitType === "KG" && item.weightGrams
+              ? { weightGrams: item.weightGrams }
+              : {}),
           })),
           fulfillmentType: fulfillment,
           deliveryAddress: fulfillment === "DELIVERY" ? address : undefined,
@@ -359,72 +364,91 @@ export function CheckoutClient({ stores }: { stores: Store[] }) {
         </div>
 
         <div className="divide-y divide-slate-100">
-          {cart.items.map((item) => (
-            <div key={item.productId} className="flex items-center gap-3 py-3">
-              <ProductImage
-                src={item.imageUrl}
-                alt={item.name}
-                className="h-14 w-14 shrink-0 rounded-xl object-cover"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-display text-sm font-bold text-[#1E293B]">
-                  {item.name}
-                </p>
-                <p className="text-xs text-slate-500">
-                  {item.unitLabel} • {formatBRL(item.unitPriceCents)}
-                </p>
-              </div>
-              <div className="flex flex-col items-end gap-1.5">
-                <p className="font-display text-sm font-extrabold text-[#1E293B]">
-                  {formatBRL(item.unitPriceCents * item.quantity)}
-                </p>
-                <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1 py-0.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      item.quantity === 1
-                        ? removeItem(item.productId)
-                        : decrementItem(item.productId)
-                    }
-                    aria-label="Diminuir quantidade"
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 hover:bg-white"
-                  >
-                    {item.quantity === 1 ? (
-                      <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                    ) : (
-                      <Minus className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                  <span className="min-w-5 text-center font-display text-xs font-extrabold">
-                    {item.quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      addItem(
-                        {
-                          id: currentStore.id,
-                          name: currentStore.name,
-                          slug: currentStore.slug,
-                        },
-                        {
-                          productId: item.productId,
-                          name: item.name,
-                          unitLabel: item.unitLabel,
-                          imageUrl: item.imageUrl,
-                          unitPriceCents: item.unitPriceCents,
-                        }
-                      )
-                    }
-                    aria-label="Aumentar quantidade"
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1B6B44] text-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
+          {cart.items.map((item) => {
+            const isKg = item.unitType === "KG" && Boolean(item.weightGrams);
+            const lineTotal = getCartItemLineTotalCents(item);
+            const isAtMin = isKg
+              ? (item.weightGrams ?? KG_STEP_GRAMS) <= KG_STEP_GRAMS
+              : item.quantity === 1;
+
+            return (
+              <div
+                key={item.productId}
+                className="flex items-center gap-3 py-3"
+              >
+                <ProductImage
+                  src={item.imageUrl}
+                  alt={item.name}
+                  className="h-14 w-14 shrink-0 rounded-xl bg-[#F9FAF8] object-contain p-1"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-display text-sm font-bold text-[#1E293B]">
+                    {item.name}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {isKg
+                      ? `${formatWeightGrams(item.weightGrams!)} • ${formatBRL(
+                          item.unitPriceCents
+                        )}/kg`
+                      : `${item.unitLabel} • ${formatBRL(item.unitPriceCents)}`}
+                  </p>
+                </div>
+                <div className="flex flex-col items-end gap-1.5">
+                  <p className="font-display text-sm font-extrabold text-[#1E293B]">
+                    {formatBRL(lineTotal)}
+                  </p>
+                  <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1 py-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isAtMin
+                          ? removeItem(item.productId)
+                          : decrementItem(item.productId)
+                      }
+                      aria-label="Diminuir quantidade"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 hover:bg-white"
+                    >
+                      {isAtMin ? (
+                        <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                      ) : (
+                        <Minus className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    <span className="min-w-6 px-1 text-center font-display text-xs font-extrabold">
+                      {isKg
+                        ? formatWeightGrams(item.weightGrams!)
+                        : item.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addItem(
+                          {
+                            id: currentStore.id,
+                            name: currentStore.name,
+                            slug: currentStore.slug,
+                          },
+                          {
+                            productId: item.productId,
+                            name: item.name,
+                            unitLabel: item.unitLabel,
+                            imageUrl: item.imageUrl,
+                            unitPriceCents: item.unitPriceCents,
+                            unitType: item.unitType,
+                            weightGrams: item.weightGrams,
+                          }
+                        )
+                      }
+                      aria-label="Aumentar quantidade"
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1B6B44] text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <Link

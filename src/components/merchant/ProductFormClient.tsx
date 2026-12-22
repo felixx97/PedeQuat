@@ -46,9 +46,11 @@ import type {
 } from "@/types/domain";
 import {
   calcDiscountPercent,
+  calcWeightedPriceCents,
   centsToCurrencyMask,
   formatBRL,
   formatCurrencyMask,
+  formatWeightGrams,
   parseCurrencyMaskToCents,
 } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
@@ -815,7 +817,27 @@ export function ProductFormClient({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setUnitType(opt.id)}
+                onClick={() => {
+                  setUnitType(opt.id);
+                  if (
+                    opt.id === "KG" &&
+                    (!unitLabel.trim() ||
+                      unitLabel === "Unidade" ||
+                      unitLabel === "Pacote")
+                  ) {
+                    setUnitLabel("Por kg • Venda fracionada (a partir de 250g)");
+                  } else if (
+                    opt.id === "UNIT" &&
+                    unitLabel.startsWith("Por kg")
+                  ) {
+                    setUnitLabel("Unidade");
+                  } else if (
+                    opt.id === "PACKAGE" &&
+                    (unitLabel === "Unidade" || unitLabel.startsWith("Por kg"))
+                  ) {
+                    setUnitLabel("Pacote");
+                  }
+                }}
                 className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center font-display text-xs font-extrabold transition ${
                   active
                     ? "border-[#1B6B44] bg-[#1B6B44] text-white"
@@ -829,16 +851,39 @@ export function ProductFormClient({
           })}
         </div>
 
+        {/* Explicação visual clara quando o lojista escolhe venda por Quilo (Kg) */}
+        {unitType === "KG" && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950">
+            <p className="flex items-center gap-1.5 font-display font-extrabold text-[#1B6B44]">
+              <Scale className="h-4 w-4" />
+              Venda Fracionada na Balança (Granel / Peso)
+            </p>
+            <p className="mt-1 leading-relaxed text-emerald-900">
+              Cadastre abaixo o <strong>preço de 1 Kg</strong> (ex.: ração a
+              granel, legumes, carne ou farinha). Na loja, o cliente poderá
+              escolher facilmente{" "}
+              <strong>250g, 500g, 750g, 1kg, 2kg ou mais</strong> e o valor será
+              calculado proporcionalmente na hora!
+            </p>
+          </div>
+        )}
+
         <div>
           <label className="text-xs font-bold text-slate-600">
-            Porção Fracionada / Peso Estimado *
+            {unitType === "KG"
+              ? "Detalhe do peso / observação *"
+              : "Porção / Embalagem *"}
           </label>
           <input
             type="text"
             required
             value={unitLabel}
             onChange={(e) => setUnitLabel(e.target.value)}
-            placeholder="Ex.: Bandeja de 500g • Produtores locais"
+            placeholder={
+              unitType === "KG"
+                ? "Ex.: Por kg • Pesado na hora a partir de 250g"
+                : "Ex.: Pacote 500g • Garrafa 2L • Unidade"
+            }
             className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44] focus:bg-white"
           />
         </div>
@@ -873,7 +918,7 @@ export function ProductFormClient({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-bold text-slate-600">
-              Preço Normal (R$) *
+              {unitType === "KG" ? "Preço por 1 Kg (R$/kg) *" : "Preço Normal (R$) *"}
             </label>
             <div className="relative mt-1">
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
@@ -895,7 +940,9 @@ export function ProductFormClient({
 
           <div>
             <label className="text-xs font-bold text-slate-600">
-              Preço Promocional (opcional)
+              {unitType === "KG"
+                ? "Promocional / Kg (opcional)"
+                : "Preço Promocional (opcional)"}
             </label>
             <div className="relative mt-1">
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-emerald-600">
@@ -915,6 +962,42 @@ export function ProductFormClient({
           </div>
         </div>
 
+        {/* Simulador visual automático das frações para o lojista conferir */}
+        {unitType === "KG" && priceCents > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-[#F9FAF8] p-3">
+            <p className="font-display text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              Prévia automática para o cliente (base{" "}
+              {formatBRL(
+                promoCents > 0 && promoCents < priceCents
+                  ? promoCents
+                  : priceCents
+              )}
+              /kg)
+            </p>
+            <div className="mt-2 grid grid-cols-5 gap-1.5 text-center">
+              {[250, 500, 750, 1000, 2000].map((g) => {
+                const base =
+                  promoCents > 0 && promoCents < priceCents
+                    ? promoCents
+                    : priceCents;
+                return (
+                  <div
+                    key={g}
+                    className="rounded-lg border border-slate-200/80 bg-white px-1 py-1.5"
+                  >
+                    <p className="font-display text-[11px] font-extrabold text-[#1E293B]">
+                      {formatWeightGrams(g)}
+                    </p>
+                    <p className="font-mono text-[10px] font-bold text-[#1B6B44]">
+                      {formatBRL(calcWeightedPriceCents(base, g))}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {savingsCents > 0 && (
           <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-[#1B6B44]">
             Economia de {formatBRL(savingsCents)} para o cliente (-{discountPct}%)
@@ -924,7 +1007,7 @@ export function ProductFormClient({
         <div className="grid grid-cols-2 gap-3 pt-1">
           <div>
             <label className="text-xs font-bold text-slate-600">
-              Estoque Atual
+              {unitType === "KG" ? "Estoque Atual (em Kg)" : "Estoque Atual"}
             </label>
             <div className="mt-1 flex h-11 items-center justify-between rounded-xl border border-slate-200 bg-[#F9FAF8] px-2">
               <button

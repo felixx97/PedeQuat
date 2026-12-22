@@ -4,12 +4,13 @@
  * =============================================================================
  * src/components/storefront/ProductCard.tsx — Cartão de Produto + Popup Portal
  * =============================================================================
- * - Foto nítida com selo de destaque ("Fresquinho", "-12%", "Quentinho")
- * - Botões rápidos `+` e `- qty +` com animação de "voar até a sacola"
- * - Ao tocar no produto, abre um bottom-sheet montado via `createPortal` direto
- *   no `document.body` (`z-[999]`): assim SEMPRE abre perfeitamente acima da
- *   barra inferior flutuante, com imagem inteira + todos os detalhes visíveis
- *   de imediato e toque na imagem para expandir em tela cheia!
+ * - Suporte completo a produtos por Unidade/Pacote E produtos por Peso (Kg):
+ *   nos itens `KG`, exibe preço por quilo (`/kg`) e um seletor visual de peso
+ *   (250g, 500g, 750g, 1kg, 1,5kg, 2kg e botão +250g ilimitado) com cálculo
+ *   imediato do valor exato.
+ * - Animação de "voar até a sacola" ao adicionar.
+ * - Popup montado via `createPortal` direto no `document.body` (`z-[999]`),
+ *   com imagem inteira ampliável ao toque e barra fixa de ação embaixo.
  */
 
 import React, { useEffect, useRef, useState } from "react";
@@ -21,13 +22,18 @@ import {
   Minimize2,
   Minus,
   Plus,
+  Scale,
   Store as StoreIcon,
   X,
 } from "lucide-react";
 import type { Product } from "@/types/domain";
 import {
+  KG_QUICK_WEIGHTS,
+  KG_STEP_GRAMS,
   calcDiscountPercent,
+  calcWeightedPriceCents,
   formatBRL,
+  formatWeightGrams,
   getEffectivePriceCents,
 } from "@/lib/format";
 import { useCart } from "@/context/CartContext";
@@ -116,9 +122,22 @@ export function ProductCard({
   brandColor,
 }: ProductCardProps) {
   const accent = brandColor || "#1B6B44";
-  const { getQuantity, addItem, decrementItem } = useCart();
+  const {
+    getQuantity,
+    getWeightGrams,
+    addItem,
+    setWeightItem,
+    decrementItem,
+  } = useCart();
+
+  const isKg = product.unitType === "KG";
+  const qty = getQuantity(product.id);
+  const cartWeightGrams = getWeightGrams(product.id);
+  const maxGrams = Math.min(50_000, Math.max(KG_STEP_GRAMS, product.stock * 1000));
+
   const [openDetail, setOpenDetail] = useState(false);
   const [imageExpanded, setImageExpanded] = useState(false);
+  const [selectedGrams, setSelectedGrams] = useState(500);
   const [mounted, setMounted] = useState(false);
   const imageWrapRef = useRef<HTMLButtonElement | null>(null);
 
@@ -126,11 +145,18 @@ export function ProductCard({
     setMounted(true);
   }, []);
 
-  // Trava a rolagem do fundo enquanto o popup do produto está aberto e libera ao fechar
+  // Sincroniza o seletor de peso com o que já estiver na sacola ao abrir o modal
   useEffect(() => {
     if (!openDetail) {
       setImageExpanded(false);
       return;
+    }
+    if (isKg) {
+      setSelectedGrams(
+        cartWeightGrams >= KG_STEP_GRAMS
+          ? cartWeightGrams
+          : Math.min(500, maxGrams)
+      );
     }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -142,9 +168,8 @@ export function ProductCard({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [openDetail]);
+  }, [openDetail, isKg, cartWeightGrams, maxGrams]);
 
-  const qty = getQuantity(product.id);
   const effectivePrice = getEffectivePriceCents(product);
   const discount = calcDiscountPercent(
     product.priceCents,
@@ -154,21 +179,49 @@ export function ProductCard({
     product.highlightBadge ?? (discount ? `-${discount}%` : undefined);
   const outOfStock = product.stock <= 0;
 
-  const handleAdd = (triggerFly = true) => {
+  const basePayload = {
+    productId: product.id,
+    name: product.name,
+    unitLabel: product.unitLabel.split("•")[0].trim(),
+    imageUrl: product.imageUrl,
+    unitPriceCents: effectivePrice,
+    unitType: product.unitType,
+  };
+
+  const handleQuickAdd = (triggerFly = true) => {
     if (outOfStock) return;
+    // Em produtos por peso (Kg) ainda fora da sacola, abre o seletor visual de peso!
+    if (isKg && qty === 0) {
+      setOpenDetail(true);
+      return;
+    }
+    if (isKg && cartWeightGrams + KG_STEP_GRAMS > maxGrams) return;
+
     if (triggerFly) {
       animateFlyToCart(imageWrapRef.current, product.imageUrl);
     } else {
       window.dispatchEvent(new Event("pedequat:cart-bump"));
     }
     addItem(store, {
-      productId: product.id,
-      name: product.name,
-      unitLabel: product.unitLabel.split("•")[0].trim(),
-      imageUrl: product.imageUrl,
-      unitPriceCents: effectivePrice,
+      ...basePayload,
+      weightGrams: isKg ? Math.min(500, maxGrams) : undefined,
     });
   };
+
+  const handleConfirmModalAdd = () => {
+    if (outOfStock) return;
+    window.dispatchEvent(new Event("pedequat:cart-bump"));
+    if (isKg) {
+      setWeightItem(store, basePayload, selectedGrams);
+    } else {
+      addItem(store, basePayload);
+    }
+    setOpenDetail(false);
+  };
+
+  const modalDisplayPriceCents = isKg
+    ? calcWeightedPriceCents(effectivePrice, selectedGrams)
+    : effectivePrice;
 
   // Modal renderizado via Portal no `document.body` para ficar SEMPRE acima do dock e header
   const detailModal =
@@ -206,7 +259,7 @@ export function ProductCard({
                   type="button"
                   onClick={() => setImageExpanded((v) => !v)}
                   className={`group relative flex w-full items-center justify-center bg-[#F9FAF8] px-5 transition-all duration-300 ${
-                    imageExpanded ? "h-[56vh] py-4" : "h-48 py-3 sm:h-56"
+                    imageExpanded ? "h-[54vh] py-4" : "h-44 py-3 sm:h-52"
                   }`}
                 >
                   <ProductImage
@@ -225,7 +278,7 @@ export function ProductCard({
                       {badgeText}
                     </span>
                   )}
-                  <span className="absolute bottom-2.5 right-3 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-600 shadow-xs backdrop-blur-xs">
+                  <span className="absolute bottom-2.5 right-3 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-600 shadow-xs">
                     {imageExpanded ? (
                       <>
                         <Minimize2 className="h-3 w-3" />
@@ -246,15 +299,23 @@ export function ProductCard({
                   )}
                 </button>
 
-                <div className="space-y-2.5 px-5 py-4">
-                  <Link
-                    href={`/loja/${store.slug}`}
-                    onClick={() => setOpenDetail(false)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-[#1B6B44] hover:bg-emerald-100"
-                  >
-                    <StoreIcon className="h-3.5 w-3.5" />
-                    {store.name}
-                  </Link>
+                <div className="space-y-3 px-5 py-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/loja/${store.slug}`}
+                      onClick={() => setOpenDetail(false)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-[#1B6B44] hover:bg-emerald-100"
+                    >
+                      <StoreIcon className="h-3.5 w-3.5" />
+                      {store.name}
+                    </Link>
+                    {isKg && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800">
+                        <Scale className="h-3 w-3" />
+                        {formatBRL(effectivePrice)}/kg
+                      </span>
+                    )}
+                  </div>
 
                   <div>
                     <h3 className="font-display text-lg font-extrabold leading-snug text-[#1E293B]">
@@ -265,6 +326,103 @@ export function ProductCard({
                       {product.brandOrigin ? ` • ${product.brandOrigin}` : ""}
                     </p>
                   </div>
+
+                  {/* SELETOR INTERATIVO DE PESO (somente para produtos vendidos por Kg) */}
+                  {isKg && !outOfStock && (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 font-display text-xs font-extrabold text-[#1E293B]">
+                          <Scale className="h-3.5 w-3.5 text-[#1B6B44]" />
+                          Escolha o peso desejado
+                        </p>
+                        <span className="font-mono text-xs font-extrabold text-[#1B6B44]">
+                          {formatWeightGrams(selectedGrams)}
+                        </span>
+                      </div>
+
+                      {/* Atalhos rápidos: 250g, 500g, 750g, 1kg, 1,5kg, 2kg */}
+                      <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                        {KG_QUICK_WEIGHTS.filter((g) => g <= maxGrams).map(
+                          (grams) => {
+                            const active = selectedGrams === grams;
+                            return (
+                              <button
+                                key={grams}
+                                type="button"
+                                onClick={() => setSelectedGrams(grams)}
+                                style={
+                                  active
+                                    ? {
+                                        backgroundColor: accent,
+                                        borderColor: accent,
+                                      }
+                                    : undefined
+                                }
+                                className={`flex flex-col items-center rounded-xl border px-2 py-1.5 text-center transition ${
+                                  active
+                                    ? "text-white shadow-xs"
+                                    : "border-slate-200 bg-white text-[#1E293B] hover:border-emerald-300"
+                                }`}
+                              >
+                                <span className="font-display text-xs font-extrabold">
+                                  {formatWeightGrams(grams)}
+                                </span>
+                                <span
+                                  className={`font-mono text-[10px] font-bold ${
+                                    active ? "text-white/90" : "text-slate-500"
+                                  }`}
+                                >
+                                  {formatBRL(
+                                    calcWeightedPriceCents(
+                                      effectivePrice,
+                                      grams
+                                    )
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          }
+                        )}
+                      </div>
+
+                      {/* Controle fino (-250g / +250g) para pedir 2,5kg, 3kg, 5kg ou mais */}
+                      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-2.5 py-1.5">
+                        <span className="text-[11px] font-bold text-slate-600">
+                          Outro peso (de 250g em 250g):
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={selectedGrams <= KG_STEP_GRAMS}
+                            onClick={() =>
+                              setSelectedGrams((g) =>
+                                Math.max(KG_STEP_GRAMS, g - KG_STEP_GRAMS)
+                              )
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 disabled:opacity-40"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="min-w-12 text-center font-mono text-xs font-extrabold text-[#1E293B]">
+                            {formatWeightGrams(selectedGrams)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={selectedGrams + KG_STEP_GRAMS > maxGrams}
+                            onClick={() =>
+                              setSelectedGrams((g) =>
+                                Math.min(maxGrams, g + KG_STEP_GRAMS)
+                              )
+                            }
+                            style={{ backgroundColor: accent }}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-white disabled:opacity-40"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {product.description && (
                     <p className="rounded-xl border border-slate-100 bg-[#F9FAF8] p-3 text-xs leading-relaxed text-slate-600">
@@ -282,6 +440,8 @@ export function ProductCard({
                   <p className="text-[11px] font-medium text-slate-400">
                     {outOfStock
                       ? "Produto temporariamente esgotado nesta loja."
+                      : isKg
+                      ? `${product.stock} kg disponíveis em estoque.`
                       : `${product.stock} unidade(s) disponível(is) em estoque.`}
                   </p>
                 </div>
@@ -290,32 +450,39 @@ export function ProductCard({
               {/* Rodapé fixo do popup: sempre 100% visível acima da área segura */}
               <div className="pb-safe flex shrink-0 items-center justify-between gap-4 border-t border-slate-100 bg-white px-5 pt-3">
                 <div>
-                  {product.promoPriceCents &&
+                  {isKg ? (
+                    <p className="text-[11px] font-bold text-slate-500">
+                      Total ({formatWeightGrams(selectedGrams)})
+                    </p>
+                  ) : (
+                    product.promoPriceCents &&
                     product.promoPriceCents < product.priceCents && (
                       <p className="text-xs text-slate-400 line-through">
                         {formatBRL(product.priceCents)}
                       </p>
-                    )}
+                    )
+                  )}
                   <p
                     className="font-display text-2xl font-extrabold"
                     style={{ color: accent }}
                   >
-                    {formatBRL(effectivePrice)}
+                    {formatBRL(modalDisplayPriceCents)}
                   </p>
                 </div>
 
                 <button
                   type="button"
                   disabled={outOfStock}
-                  onClick={() => {
-                    handleAdd(false);
-                    setOpenDetail(false);
-                  }}
+                  onClick={handleConfirmModalAdd}
                   style={!outOfStock ? { backgroundColor: accent } : undefined}
                   className="min-h-12 flex-1 rounded-xl px-5 font-display text-sm font-extrabold text-white shadow-sm transition hover:opacity-95 active:scale-[0.98] disabled:bg-slate-200 disabled:text-slate-500"
                 >
                   {outOfStock
                     ? "Sem estoque"
+                    : isKg
+                    ? qty > 0
+                      ? `Atualizar (${formatWeightGrams(selectedGrams)})`
+                      : `Adicionar ${formatWeightGrams(selectedGrams)}`
                     : qty > 0
                     ? `Adicionar mais (${qty} na sacola)`
                     : "Adicionar à sacola"}
@@ -352,6 +519,12 @@ export function ProductCard({
                 }`}
               >
                 {badgeText}
+              </span>
+            )}
+            {isKg && !outOfStock && (
+              <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-full bg-white/95 px-2 py-0.5 font-display text-[9px] font-extrabold text-[#1B6B44] shadow-2xs">
+                <Scale className="h-2.5 w-2.5" />
+                Por peso
               </span>
             )}
             {outOfStock && (
@@ -399,6 +572,11 @@ export function ProductCard({
               )}
             <p className="font-display text-base font-extrabold text-[#1E293B]">
               {formatBRL(effectivePrice)}
+              {isKg && (
+                <span className="text-[11px] font-bold text-slate-500">
+                  /kg
+                </span>
+              )}
             </p>
           </div>
 
@@ -406,8 +584,12 @@ export function ProductCard({
             <button
               type="button"
               disabled={outOfStock}
-              onClick={() => handleAdd(true)}
-              aria-label={`Adicionar ${product.name} à sacola`}
+              onClick={() => handleQuickAdd(true)}
+              aria-label={
+                isKg
+                  ? `Escolher peso de ${product.name}`
+                  : `Adicionar ${product.name} à sacola`
+              }
               style={!outOfStock ? { backgroundColor: accent } : undefined}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition hover:opacity-90 active:scale-90 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
             >
@@ -418,19 +600,19 @@ export function ProductCard({
               <button
                 type="button"
                 onClick={() => decrementItem(product.id)}
-                aria-label={`Remover uma unidade de ${product.name}`}
+                aria-label={`Remover uma porção de ${product.name}`}
                 style={{ color: accent }}
                 className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-slate-200/60"
               >
                 <Minus className="h-4 w-4 stroke-[2.5]" />
               </button>
-              <span className="min-w-4 text-center font-display text-sm font-extrabold text-[#1E293B]">
-                {qty}
+              <span className="min-w-4 px-0.5 text-center font-display text-xs font-extrabold text-[#1E293B]">
+                {isKg ? formatWeightGrams(cartWeightGrams || 500) : qty}
               </span>
               <button
                 type="button"
-                onClick={() => handleAdd(true)}
-                aria-label={`Adicionar mais uma unidade de ${product.name}`}
+                onClick={() => handleQuickAdd(true)}
+                aria-label={`Adicionar mais de ${product.name}`}
                 style={{ backgroundColor: accent }}
                 className="flex h-8 w-8 items-center justify-center rounded-full text-white hover:opacity-90 active:scale-90"
               >

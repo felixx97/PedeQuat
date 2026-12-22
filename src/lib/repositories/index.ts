@@ -35,7 +35,10 @@ import type {
 } from "@/types/domain";
 import { normalizeCatalogName } from "@/data/seed";
 import {
+  calcWeightedPriceCents,
   evaluateStoreOpenStatus,
+  formatBRL,
+  formatWeightGrams,
   getEffectivePriceCents,
   slugify,
 } from "@/lib/format";
@@ -2007,7 +2010,7 @@ export const ordersRepo = {
   async createOrder(input: {
     storeId: string;
     customerId?: string;
-    items: Array<{ productId: string; quantity: number }>;
+    items: Array<{ productId: string; quantity: number; weightGrams?: number }>;
     fulfillmentType: "DELIVERY" | "PICKUP";
     deliveryAddress?: string;
     deliveryNeighborhood?: string;
@@ -2072,31 +2075,73 @@ export const ordersRepo = {
               error: `"${product.name}" está sem estoque no momento.`,
             };
           }
-          if (reqItem.quantity > product.stock) {
-            await conn.rollback();
-            return {
-              error: `Temos apenas ${product.stock} unidade(s) de "${product.name}" disponível(is) no estoque.`,
-            };
+
+          const isWeightedKg =
+            product.unitType === "KG" &&
+            typeof reqItem.weightGrams === "number" &&
+            reqItem.weightGrams >= 250;
+
+          if (isWeightedKg) {
+            const grams = reqItem.weightGrams!;
+            if (grams > product.stock * 1000) {
+              await conn.rollback();
+              return {
+                error: `Temos apenas ${product.stock} kg de "${product.name}" disponíveis no estoque.`,
+              };
+            }
+            const pricePerKgCents = getEffectivePriceCents(product);
+            const weightedTotalCents = calcWeightedPriceCents(
+              pricePerKgCents,
+              grams
+            );
+            subtotalCents += weightedTotalCents;
+
+            const kgToDeduct = Math.max(1, Math.round(grams / 1000));
+            const newStock = Math.max(0, product.stock - kgToDeduct);
+            await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
+              newStock,
+              product.id,
+            ]);
+
+            orderItems.push({
+              id: `oi-${crypto.randomUUID().slice(0, 8)}`,
+              productId: product.id,
+              productName: product.name,
+              unitLabel: `${formatWeightGrams(grams)} (${formatBRL(
+                pricePerKgCents
+              )}/kg)`,
+              imageUrl: product.imageUrl,
+              quantity: 1,
+              unitPriceCents: weightedTotalCents,
+              checked: false,
+            });
+          } else {
+            if (reqItem.quantity > product.stock) {
+              await conn.rollback();
+              return {
+                error: `Temos apenas ${product.stock} unidade(s) de "${product.name}" disponível(is) no estoque.`,
+              };
+            }
+            const unitPriceCents = getEffectivePriceCents(product);
+            subtotalCents += unitPriceCents * reqItem.quantity;
+
+            const newStock = Math.max(0, product.stock - reqItem.quantity);
+            await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
+              newStock,
+              product.id,
+            ]);
+
+            orderItems.push({
+              id: `oi-${crypto.randomUUID().slice(0, 8)}`,
+              productId: product.id,
+              productName: product.name,
+              unitLabel: product.unitLabel.split("•")[0].trim(),
+              imageUrl: product.imageUrl,
+              quantity: reqItem.quantity,
+              unitPriceCents,
+              checked: false,
+            });
           }
-          const unitPriceCents = getEffectivePriceCents(product);
-          subtotalCents += unitPriceCents * reqItem.quantity;
-
-          const newStock = Math.max(0, product.stock - reqItem.quantity);
-          await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
-            newStock,
-            product.id,
-          ]);
-
-          orderItems.push({
-            id: `oi-${crypto.randomUUID().slice(0, 8)}`,
-            productId: product.id,
-            productName: product.name,
-            unitLabel: product.unitLabel.split("•")[0].trim(),
-            imageUrl: product.imageUrl,
-            quantity: reqItem.quantity,
-            unitPriceCents,
-            checked: false,
-          });
         }
 
         let discountCents = 0;
@@ -2284,26 +2329,62 @@ export const ordersRepo = {
             error: `"${product.name}" está sem estoque no momento.`,
           };
         }
-        if (reqItem.quantity > product.stock) {
-          return {
-            error: `Temos apenas ${product.stock} unidade(s) de "${product.name}" disponível(is) no estoque.`,
-          };
+
+        const isWeightedKg =
+          product.unitType === "KG" &&
+          typeof reqItem.weightGrams === "number" &&
+          reqItem.weightGrams >= 250;
+
+        if (isWeightedKg) {
+          const grams = reqItem.weightGrams!;
+          if (grams > product.stock * 1000) {
+            return {
+              error: `Temos apenas ${product.stock} kg de "${product.name}" disponíveis no estoque.`,
+            };
+          }
+          const pricePerKgCents = getEffectivePriceCents(product);
+          const weightedTotalCents = calcWeightedPriceCents(
+            pricePerKgCents,
+            grams
+          );
+          subtotalCents += weightedTotalCents;
+          const kgToDeduct = Math.max(1, Math.round(grams / 1000));
+          product.stock = Math.max(0, product.stock - kgToDeduct);
+
+          orderItems.push({
+            id: `oi-${crypto.randomUUID().slice(0, 8)}`,
+            productId: product.id,
+            productName: product.name,
+            unitLabel: `${formatWeightGrams(grams)} (${formatBRL(
+              pricePerKgCents
+            )}/kg)`,
+            imageUrl: product.imageUrl,
+            quantity: 1,
+            unitPriceCents: weightedTotalCents,
+            checked: false,
+          });
+        } else {
+          if (reqItem.quantity > product.stock) {
+            return {
+              error: `Temos apenas ${product.stock} unidade(s) de "${product.name}" disponível(is) no estoque.`,
+            };
+          }
+
+          const unitPriceCents = getEffectivePriceCents(product);
+          subtotalCents += unitPriceCents * reqItem.quantity;
+          product.stock = Math.max(0, product.stock - reqItem.quantity);
+
+          orderItems.push({
+            id: `oi-${crypto.randomUUID().slice(0, 8)}`,
+            productId: product.id,
+            productName: product.name,
+            unitLabel: product.unitLabel.split("•")[0].trim(),
+            imageUrl: product.imageUrl,
+            quantity: reqItem.quantity,
+            unitPriceCents,
+            checked: false,
+          });
         }
-
-        const unitPriceCents = getEffectivePriceCents(product);
-        subtotalCents += unitPriceCents * reqItem.quantity;
-        product.stock = Math.max(0, product.stock - reqItem.quantity);
-
-        orderItems.push({
-          id: `oi-${crypto.randomUUID().slice(0, 8)}`,
-          productId: product.id,
-          productName: product.name,
-          unitLabel: product.unitLabel.split("•")[0].trim(),
-          imageUrl: product.imageUrl,
-          quantity: reqItem.quantity,
-          unitPriceCents,
-          checked: false,
-        });
       }
 
       let discountCents = 0;
