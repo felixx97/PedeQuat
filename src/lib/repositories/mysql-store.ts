@@ -112,6 +112,7 @@ const CREATE_TABLE_STATEMENTS: string[] = [
     logo_url VARCHAR(500) NULL,
     banner_url VARCHAR(500) NULL,
     brand_color VARCHAR(16) NULL,
+    layout_mode VARCHAR(16) NULL,
     delivery_schedule_note VARCHAR(255) NULL,
     created_at VARCHAR(40) NOT NULL,
     approved_at VARCHAR(40) NULL,
@@ -300,6 +301,7 @@ async function ensureStoreExtraColumns(pool: Pool): Promise<void> {
     { name: "logo_url", definition: "VARCHAR(500) NULL" },
     { name: "banner_url", definition: "VARCHAR(500) NULL" },
     { name: "brand_color", definition: "VARCHAR(16) NULL" },
+    { name: "layout_mode", definition: "VARCHAR(16) NULL" },
     { name: "delivery_schedule_note", definition: "VARCHAR(255) NULL" },
   ];
 

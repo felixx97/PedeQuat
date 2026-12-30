@@ -32,9 +32,10 @@ import {
   STORE_CATEGORIES,
   formatCurrencyMask,
   formatOpeningHoursRange,
+  getDefaultLayoutModeForCategory,
   parseCurrencyMaskToCents,
 } from "@/lib/format";
-import type { StoreCategorySlug } from "@/types/domain";
+import type { StoreCategorySlug, StorefrontLayoutMode } from "@/types/domain";
 
 export default function BecomePartnerPage() {
   const router = useRouter();
@@ -47,6 +48,7 @@ export default function BecomePartnerPage() {
     password: "",
     storeName: "",
     category: "mercados" as StoreCategorySlug,
+    layoutMode: "MARKET" as StorefrontLayoutMode,
     description: "",
     address: "",
     neighborhood: "",
@@ -89,6 +91,7 @@ export default function BecomePartnerPage() {
           password: form.password,
           storeName: form.storeName,
           category: form.category,
+          layoutMode: form.layoutMode,
           description: form.description,
           address: form.address,
           neighborhood: form.neighborhood,
@@ -267,16 +270,18 @@ export default function BecomePartnerPage() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600">
-                  Ramo de Atividade *
+                  Segmento / Ramo de Atividade *
                 </label>
                 <select
                   value={form.category}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextCategory = e.target.value as StoreCategorySlug;
                     setForm({
                       ...form,
-                      category: e.target.value as StoreCategorySlug,
-                    })
-                  }
+                      category: nextCategory,
+                      layoutMode: getDefaultLayoutModeForCategory(nextCategory),
+                    });
+                  }}
                   className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-sm font-semibold outline-none focus:border-[#1B6B44]"
                 >
                   {STORE_CATEGORIES.map((cat) => (
@@ -285,6 +290,50 @@ export default function BecomePartnerPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-600">
+                  Modelo de Vitrine da sua Loja *
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Escolhido automaticamente pelo seu segmento — você pode ajustar
+                  se preferir.
+                </p>
+                <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
+                  {[
+                    {
+                      id: "MARKET" as const,
+                      title: "Mercado, Mercearia ou Farmácia",
+                      desc: "Atalhos circulares, prateleiras horizontais por seção com 'Ver mais' e botão rápido '+'.",
+                    },
+                    {
+                      id: "FOOD" as const,
+                      title: "Lanchonete, Pizzaria ou Restaurante",
+                      desc: "Foto de capa em destaque, grade de Destaques e cardápio em lista com foto lateral.",
+                    },
+                  ].map((opt) => {
+                    const active = form.layoutMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setForm({ ...form, layoutMode: opt.id })}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          active
+                            ? "border-[#1B6B44] bg-emerald-50/80 ring-2 ring-[#1B6B44]/15"
+                            : "border-slate-200 bg-[#F9FAF8] hover:border-slate-300"
+                        }`}
+                      >
+                        <p className="font-display text-xs font-extrabold text-[#1E293B]">
+                          {opt.title}
+                        </p>
+                        <p className="mt-1 text-[11px] leading-snug text-slate-500">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div className="sm:col-span-2">
                 <label className="text-xs font-bold text-slate-600">

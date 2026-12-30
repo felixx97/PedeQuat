@@ -15,9 +15,11 @@ import {
   citiesRepo,
   emailsRepo,
   ordersRepo,
+  platformSettingsRepo,
   storesRepo,
   usersRepo,
 } from "@/lib/repositories";
+import { isMysqlEnabled } from "@/lib/repositories/mysql-store";
 
 export const dynamic = "force-dynamic";
 
@@ -33,14 +35,21 @@ export default async function AdminPage() {
     redirect("/");
   }
 
-  const [initialStores, cities, emailLogs, users, recentOrders] =
-    await Promise.all([
-      storesRepo.listAllForAdmin(),
-      citiesRepo.listAll(),
-      emailsRepo.listAll(),
-      usersRepo.listAllPublic(),
-      ordersRepo.listAllForAdmin(50),
-    ]);
+  const [
+    initialStores,
+    cities,
+    emailLogs,
+    users,
+    recentOrders,
+    visibleHomeCategories,
+  ] = await Promise.all([
+    storesRepo.listAllForAdmin(),
+    citiesRepo.listAll(),
+    emailsRepo.listAll(),
+    usersRepo.listAllPublic(),
+    ordersRepo.listAllForAdmin(50),
+    platformSettingsRepo.getVisibleHomeCategories(),
+  ]);
 
   return (
     <AppShell hideFloatingCart>
@@ -51,6 +60,8 @@ export default async function AdminPage() {
         emailLogs={emailLogs}
         initialUsers={users}
         recentOrders={recentOrders}
+        initialVisibleCategories={visibleHomeCategories}
+        storageMode={isMysqlEnabled() ? "mysql" : "local"}
       />
     </AppShell>
   );

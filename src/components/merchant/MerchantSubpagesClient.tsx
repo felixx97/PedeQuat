@@ -30,17 +30,23 @@ import type {
   Coupon,
   Courier,
   Store,
+  StoreCategorySlug,
   StoreSectionCategory,
+  StorefrontLayoutMode,
 } from "@/types/domain";
 import {
+  STORE_CATEGORIES,
   centsToCurrencyMask,
   formatBRL,
   formatCurrencyMask,
   formatOpeningHoursRange,
+  getDefaultLayoutModeForCategory,
   getStoreLogoUrl,
   parseCurrencyMaskToCents,
   parseOpeningHours,
+  resolveStoreLayoutMode,
 } from "@/lib/format";
+import { compressClientImage } from "@/lib/client-image";
 
 export function CategoriesManager({
   initialCategories,
@@ -145,36 +151,12 @@ const BRAND_COLOR_PRESETS = [
   { label: "Grafite Construção", hex: "#1E293B" },
 ];
 
-async function compressStoreImage(file: File, maxDim: number): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Erro ao preparar imagem.");
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-
-  const encode = (type: string, quality: number) =>
-    new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((blob) => resolve(blob), type, quality)
-    );
-  const webp = await encode("image/webp", 0.82);
-  if (webp && webp.type === "image/webp" && webp.size <= 550 * 1024) {
-    return webp;
-  }
-  const jpeg = await encode("image/jpeg", 0.84);
-  if (jpeg) return jpeg;
-  throw new Error("Não foi possível comprimir a imagem.");
-}
-
 export function StoreSettingsManager({ initialStore }: { initialStore: Store }) {
   const initialParsedHours = parseOpeningHours(initialStore.openingHours);
   const [form, setForm] = useState({
     name: initialStore.name,
+    category: initialStore.category,
+    layoutMode: resolveStoreLayoutMode(initialStore) as StorefrontLayoutMode,
     description: initialStore.description,
     address: initialStore.address,
     neighborhood: initialStore.neighborhood,
@@ -215,7 +197,7 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
     setUploadError(null);
     setUploadingField(target);
     try {
-      const compressed = await compressStoreImage(
+      const compressed = await compressClientImage(
         file,
         target === "logo" ? 360 : 960
       );
@@ -260,6 +242,8 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: form.name,
+          category: form.category,
+          layoutMode: form.layoutMode,
           description: form.description,
           address: form.address,
           neighborhood: form.neighborhood,
@@ -467,7 +451,7 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
       </section>
 
       <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
-        <div className="sm:col-span-2">
+        <div>
           <label className="text-xs font-bold text-slate-600">Nome da Loja</label>
           <input
             type="text"
@@ -476,6 +460,69 @@ export function StoreSettingsManager({ initialStore }: { initialStore: Store }) 
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3.5 text-sm outline-none focus:border-[#1B6B44]"
           />
+        </div>
+        <div>
+          <label className="text-xs font-bold text-slate-600">
+            Segmento / Ramo de Atividade
+          </label>
+          <select
+            value={form.category}
+            onChange={(e) => {
+              const nextCat = e.target.value as StoreCategorySlug;
+              setForm({
+                ...form,
+                category: nextCat,
+                layoutMode: getDefaultLayoutModeForCategory(nextCat),
+              });
+            }}
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-sm font-semibold outline-none focus:border-[#1B6B44]"
+          >
+            {STORE_CATEGORIES.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="sm:col-span-2">
+          <label className="text-xs font-bold text-slate-600">
+            Modelo Visual da Vitrine Pública
+          </label>
+          <div className="mt-1.5 grid gap-2.5 sm:grid-cols-2">
+            {[
+              {
+                id: "MARKET" as const,
+                title: "Mercado / Mercearia / Farmácia",
+                desc: "Atalhos circulares, prateleiras horizontais com 'Ver mais' e botão rápido '+'.",
+              },
+              {
+                id: "FOOD" as const,
+                title: "Lanchonete / Pizzaria / Restaurante",
+                desc: "Banner de capa em destaque, grade de Destaques e cardápio em lista vertical.",
+              },
+            ].map((opt) => {
+              const active = form.layoutMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setForm({ ...form, layoutMode: opt.id })}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    active
+                      ? "border-[#1B6B44] bg-emerald-50/70 ring-2 ring-[#1B6B44]/15"
+                      : "border-slate-200 bg-[#F9FAF8] hover:border-slate-300"
+                  }`}
+                >
+                  <p className="font-display text-xs font-extrabold text-[#1E293B]">
+                    {opt.title}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-500">
+                    {opt.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div className="sm:col-span-2">
           <label className="text-xs font-bold text-slate-600">Descrição</label>

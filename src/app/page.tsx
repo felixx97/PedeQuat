@@ -24,7 +24,11 @@ import {
   formatBRL,
   getStoreLogoUrl,
 } from "@/lib/format";
-import { productsRepo, storesRepo } from "@/lib/repositories";
+import {
+  platformSettingsRepo,
+  productsRepo,
+  storesRepo,
+} from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
 
@@ -59,13 +63,15 @@ function interleaveByStore<T extends { storeId: string }>(
 }
 
 export default async function HomePage() {
-  // 1) Busca lojas aprovadas no MySQL e define qual loja aparece no Banner 1
-  const stores = await storesRepo.listApproved();
+  // 1) Busca lojas aprovadas e categorias visíveis configuradas pelo admin
+  const [stores, allPublicProducts, visibleHomeCategories] = await Promise.all([
+    storesRepo.listApproved(),
+    productsRepo.listPublic(),
+    platformSettingsRepo.getVisibleHomeCategories(),
+  ]);
   const primaryStore =
     stores.find((s) => s.slug === "mercadinho-do-abraao") ?? stores[0];
 
-  // 2) Carrega produtos ativos de TODAS as lojas aprovadas para compor a vitrine
-  const allPublicProducts = await productsRepo.listPublic();
   // Regra de vitrine: itens sem estoque nunca aparecem nos destaques da Home
   const availableProducts = allPublicProducts.filter(
     (p) => p.isActive && p.stock > 0
@@ -127,10 +133,10 @@ export default async function HomePage() {
       />
 
       <div className="space-y-6 pt-3 md:space-y-8 md:pt-6">
-        {/* Barra de busca unificada no Mobile (RF03) */}
+        {/* Barra de busca unificada no Mobile (RF03) — envia foco automático para abrir o teclado */}
         <section className="px-4 md:hidden">
           <Link
-            href="/busca"
+            href="/busca?foco=1"
             className="flex h-12 w-full items-center justify-between rounded-2xl border border-slate-200/80 bg-white px-4 text-sm text-slate-400 shadow-xs"
           >
             <span className="flex items-center gap-2.5">
@@ -171,8 +177,8 @@ export default async function HomePage() {
           <HomeBannerCarousel featuredStore={primaryStore} />
         </section>
 
-        {/* Categorias no Bairro (RF02) */}
-        <HomeCategories />
+        {/* Categorias no Bairro (RF02) — controladas pelo administrador em /admin */}
+        <HomeCategories visibleSlugs={visibleHomeCategories} />
 
         {/* Destaques da Semana — Vitrine multi-loja (somente itens com estoque > 0) */}
         {weeklyHighlights.length > 0 && (

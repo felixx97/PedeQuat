@@ -69,6 +69,7 @@ export async function POST(request: Request) {
     ownerId: owner.id,
     name: parsed.data.storeName,
     category: parsed.data.category,
+    layoutMode: parsed.data.layoutMode,
     description: parsed.data.description,
     address: parsed.data.address,
     neighborhood: parsed.data.neighborhood,

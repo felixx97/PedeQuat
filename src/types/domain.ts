@@ -26,6 +26,15 @@ export type StoreCategorySlug =
   | "construcao"
   | "variedades";
 
+/**
+ * Modelo visual da vitrine pública da loja:
+ * - "MARKET": Prateleiras horizontais por categoria com "Ver mais", atalhos
+ *   circulares e botão rápido "+" (ideal para Mercados, Mercearias, Farmácias).
+ * - "FOOD": Capa em destaque, grade de Destaques e cardápio em lista com foto
+ *   lateral (ideal para Lanchonetes, Pizzarias, Hamburguerias e Restaurantes).
+ */
+export type StorefrontLayoutMode = "MARKET" | "FOOD";
+
 export type ProductUnitType = "UNIT" | "KG" | "PACKAGE";
 
 export type FulfillmentType = "DELIVERY" | "PICKUP";
@@ -115,10 +124,11 @@ export interface Store {
   featuredPromoTitle?: string;
   featuredPromoBadge?: string;
   bannerTone: "forest" | "amber" | "slate";
-  /** Identidade visual personalizada da loja (logo, capa, cor e aviso de entrega 24h) */
+  /** Identidade visual personalizada da loja (logo, capa, cor, modelo de vitrine e aviso de entrega 24h) */
   logoUrl?: string;
   bannerUrl?: string;
   brandColor?: string;
+  layoutMode?: StorefrontLayoutMode;
   deliveryScheduleNote?: string;
   createdAt: string;
   approvedAt?: string;
@@ -297,4 +307,6 @@ export interface LocalDatabaseSnapshot {
   coupons: Coupon[];
   emailLogs: EmailNotificationLog[];
   nextOrderNumber: number;
+  /** Categorias habilitadas pelo administrador para exibição na tela inicial */
+  visibleHomeCategories?: StoreCategorySlug[];
 }

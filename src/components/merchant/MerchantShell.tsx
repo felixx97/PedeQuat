@@ -222,6 +222,7 @@ export function MerchantShell({
                 <div className="flex items-center justify-between gap-2">
                   <Link
                     href={subpageMeta.backHref}
+                    scroll={subpageMeta.backHref !== "/lojista/produtos"}
                     className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 font-display text-xs font-extrabold text-[#1E293B] transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#1B6B44]"
                   >
                     <ArrowLeft className="h-4 w-4" />

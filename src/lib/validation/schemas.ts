@@ -40,6 +40,7 @@ export const merchantApplicationSchema = z.object({
     "construcao",
     "variedades",
   ]),
+  layoutMode: z.enum(["MARKET", "FOOD"]).optional(),
   description: z
     .string()
     .trim()
@@ -104,6 +105,19 @@ export const productFormSchema = z.object({
 
 export const storeSettingsSchema = z.object({
   name: z.string().trim().min(3),
+  category: z
+    .enum([
+      "mercados",
+      "padarias",
+      "hortifruti",
+      "acougue",
+      "farmacias",
+      "lanchonetes",
+      "construcao",
+      "variedades",
+    ])
+    .optional(),
+  layoutMode: z.enum(["MARKET", "FOOD"]).optional(),
   description: z.string().trim().min(5),
   address: z.string().trim().min(5),
   neighborhood: z.string().trim().min(2),

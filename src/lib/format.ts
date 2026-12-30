@@ -13,6 +13,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   StoreCategorySlug,
+  StorefrontLayoutMode,
 } from "@/types/domain";
 
 /** Converte centavos (ex.: 2640) para moeda brasileira ("R$ 26,40"). */
@@ -186,9 +187,9 @@ export const STORE_CATEGORIES: Array<{
   },
   {
     slug: "lanchonetes",
-    label: "Lanchonetes & Marmitas",
+    label: "Lanchonetes, Pizzarias & Restaurantes",
     shortLabel: "Lanches",
-    description: "Marmitas, salgados, açaí batido na hora e lanches",
+    description: "Hambúrgueres, pizzas, marmitas, salgados e açaí na hora",
     iconKey: "utensils",
     accentBg: "bg-orange-50",
     accentText: "text-orange-700",
@@ -225,6 +226,27 @@ export function getCategoryMeta(slug: string) {
       accentText: "text-[#1B6B44]",
     }
   );
+}
+
+/**
+ * Define o modelo de vitrine padrão conforme o segmento do comércio, caso o
+ * lojista ou administrador não tenha escolhido manualmente um layout específico.
+ */
+export function getDefaultLayoutModeForCategory(
+  category: StoreCategorySlug
+): StorefrontLayoutMode {
+  return category === "lanchonetes" ? "FOOD" : "MARKET";
+}
+
+/** Resolve o layout final da vitrine da loja ("MARKET" ou "FOOD"). */
+export function resolveStoreLayoutMode(store: {
+  category: StoreCategorySlug;
+  layoutMode?: StorefrontLayoutMode;
+}): StorefrontLayoutMode {
+  if (store.layoutMode === "FOOD" || store.layoutMode === "MARKET") {
+    return store.layoutMode;
+  }
+  return getDefaultLayoutModeForCategory(store.category);
 }
 
 /**

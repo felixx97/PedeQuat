@@ -37,6 +37,7 @@ const adminStorePatchSchema = z.object({
       "variedades",
     ])
     .optional(),
+  layoutMode: z.enum(["MARKET", "FOOD"]).optional(),
   description: z.string().trim().optional(),
   shortTagline: z.string().trim().optional(),
   address: z.string().trim().optional(),

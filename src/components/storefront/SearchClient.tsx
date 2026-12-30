@@ -2,16 +2,18 @@
 
 /**
  * =============================================================================
- * src/components/storefront/SearchClient.tsx — Tela de Busca Rápida (Figma 19:2)
+ * src/components/storefront/SearchClient.tsx — Tela de Busca Rápida (RF03)
  * =============================================================================
- * Implementa o requisito RF03:
- * - Busca instantânea pelo começo do nome do item ou loja
- * - Filtros horizontais clicáveis (Tudo, Lojas parceiras, Hortifrúti, Mercados...)
- * - Bloco "Buscas Recentes" salvo no dispositivo com remoção individual e "Limpar"
- * - Grade de categorias + seção "Mais Buscados na Vila"
+ * - Foco automático no campo de pesquisa ao abrir pela barra da Home (deixando
+ *   o cursor e o teclado prontos para digitar).
+ * - Histórico REAL de "Buscas Recentes" salvo no dispositivo do usuário (sem
+ *   termos fictícios pré-preenchidos), gravado ao enviar, pausar a digitação ou
+ *   abrir um resultado.
+ * - Filtros horizontais e grade de categorias sincronizados com as categorias
+ *   habilitadas pelo administrador em `/admin`.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ChevronRight,
@@ -37,60 +39,96 @@ type PublicProduct = Product & {
   storeCategory: StoreCategorySlug;
 };
 
-const DEFAULT_RECENT = [
-  "Pão francês quentinho",
-  "Café 3 Corações",
-  "Banana prata",
-  "Queijo mussarela fatiado",
-  "Mercadinho do Abraão",
-];
-
-const RECENT_KEY = "pedequat_recent_searches_v1";
-
-const QUICK_FILTERS = [
-  { id: "tudo", label: "Tudo" },
-  { id: "lojas", label: "Lojas parceiras" },
-  { id: "hortifruti", label: "Hortifrúti" },
-  { id: "mercados", label: "Mercados" },
-  { id: "padarias", label: "Padarias" },
-  { id: "farmacias", label: "Farmácias" },
-  { id: "lanchonetes", label: "Lanches" },
-  { id: "construcao", label: "Construção" },
-];
+/** Chave v2 para garantir que termos antigos/fictícios não reapareçam. */
+const RECENT_KEY = "pedequat_recent_searches_v2";
 
 export function SearchClient({
   initialQuery,
+  autoFocusInput = true,
+  visibleCategories,
   initialStores,
   initialProducts,
 }: {
   initialQuery: string;
+  autoFocusInput?: boolean;
+  visibleCategories?: StoreCategorySlug[];
   initialStores: Store[];
   initialProducts: PublicProduct[];
 }) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState(initialQuery);
   const [activeFilter, setActiveFilter] = useState("tudo");
   const [onlyOpen, setOnlyOpen] = useState(false);
-  const [recent, setRecent] = useState<string[]>(DEFAULT_RECENT);
+  const [recent, setRecent] = useState<string[]>([]);
 
-  // 1) Recupera o histórico de buscas recentes salvo localmente no celular do morador
+  const allowedCategories = useMemo(
+    () =>
+      visibleCategories
+        ? STORE_CATEGORIES.filter((c) => visibleCategories.includes(c.slug))
+        : STORE_CATEGORIES,
+    [visibleCategories]
+  );
+
+  const quickFilters = useMemo(
+    () => [
+      { id: "tudo", label: "Tudo" },
+      { id: "lojas", label: "Lojas parceiras" },
+      ...allowedCategories.map((c) => ({ id: c.slug, label: c.shortLabel })),
+    ],
+    [allowedCategories]
+  );
+
+  // 1) Foca automaticamente o campo de busca ao chegar na tela (pronto para digitar)
+  useEffect(() => {
+    if (!autoFocusInput) return;
+    const focusNow = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const len = el.value.length;
+      if (len > 0) {
+        try {
+          el.setSelectionRange(len, len);
+        } catch {
+          // Alguns navegadores não suportam setSelectionRange em type="search"
+        }
+      }
+    };
+    focusNow();
+    const raf = requestAnimationFrame(focusNow);
+    const timer = window.setTimeout(focusNow, 90);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [autoFocusInput]);
+
+  // 2) Recupera somente as buscas reais já feitas por este usuário no aparelho
   useEffect(() => {
     try {
       const saved = localStorage.getItem(RECENT_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setRecent(parsed);
+        if (Array.isArray(parsed)) {
+          setRecent(
+            parsed.filter((item): item is string => typeof item === "string")
+          );
+        }
       }
     } catch {
       // Ignora em modo anônimo sem acesso ao localStorage
     }
   }, []);
 
-  /** Salva um termo pesquisado no topo do histórico local (máximo de 6 itens). */
-  const saveRecent = (term: string) => {
+  /** Salva um termo pesquisado pelo usuário no topo do histórico local (máx. 8). */
+  const saveRecent = useCallback((term: string) => {
     const clean = term.trim();
     if (clean.length < 2) return;
     setRecent((prev) => {
-      const next = [clean, ...prev.filter((item) => item !== clean)].slice(0, 6);
+      const next = [
+        clean,
+        ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase()),
+      ].slice(0, 8);
       try {
         localStorage.setItem(RECENT_KEY, JSON.stringify(next));
       } catch {
@@ -98,7 +136,24 @@ export function SearchClient({
       }
       return next;
     });
-  };
+  }, []);
+
+  // Salva busca inicial caso tenha vindo via URL (?q=...)
+  useEffect(() => {
+    if (initialQuery.trim().length >= 2) {
+      saveRecent(initialQuery);
+    }
+  }, [initialQuery, saveRecent]);
+
+  // Salva automaticamente após 1,4s de pausa na digitação (busca instantânea no celular)
+  useEffect(() => {
+    const clean = query.trim();
+    if (clean.length < 2) return;
+    const timer = window.setTimeout(() => {
+      saveRecent(clean);
+    }, 1400);
+    return () => window.clearTimeout(timer);
+  }, [query, saveRecent]);
 
   /** Remove um único item do histórico de buscas recentes. */
   const removeRecent = (term: string) => {
@@ -123,8 +178,7 @@ export function SearchClient({
     }
   };
 
-  // 2) Filtra lojas no navegador sobre o catálogo já vindo do SSR (resposta instantânea mesmo em 3G)
-  //    Quando "onlyOpen" está ativo, usa o motor real de horário de Quatipuru (`evaluateStoreOpenStatus`).
+  // 3) Filtra lojas no navegador sobre o catálogo já vindo do SSR
   const filteredStores = useMemo(() => {
     const q = query.trim().toLowerCase();
     return initialStores.filter((store) => {
@@ -146,7 +200,7 @@ export function SearchClient({
     });
   }, [initialStores, query, activeFilter, onlyOpen]);
 
-  // 3) Filtra produtos pelo nome, marca/origem, categoria ou nome da loja
+  // 4) Filtra produtos pelo nome, marca/origem, categoria ou nome da loja
   const filteredProducts = useMemo(() => {
     if (activeFilter === "lojas") return [];
     const q = query.trim().toLowerCase();
@@ -174,22 +228,32 @@ export function SearchClient({
     <div className="space-y-5 px-4 pt-4 md:px-0 md:pt-6">
       {/* Campo principal de busca + botão de filtro "Abertas agora" */}
       <div className="space-y-3">
-        <div className="relative flex items-center">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveRecent(query);
+            inputRef.current?.blur();
+          }}
+          className="relative flex items-center"
+        >
           <Search className="pointer-events-none absolute left-4 h-4 w-4 text-slate-400" />
           <input
+            ref={inputRef}
             type="search"
+            autoFocus={autoFocusInput}
+            enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") saveRecent(query);
-            }}
-            placeholder="Buscar produtos, hortifrúti ou lojas..."
-            className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-11 pr-24 text-sm text-[#1E293B] shadow-xs outline-none focus:border-[#1B6B44]"
+            placeholder="Buscar produtos, marcas ou lojas..."
+            className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-11 pr-24 text-sm text-[#1E293B] shadow-xs outline-none focus:border-[#1B6B44] focus:ring-2 focus:ring-[#1B6B44]/15"
           />
           {query && (
             <button
               type="button"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
               aria-label="Limpar busca"
               className="absolute right-12 flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100"
             >
@@ -208,11 +272,11 @@ export function SearchClient({
           >
             <SlidersHorizontal className="h-4 w-4" />
           </button>
-        </div>
+        </form>
 
-        {/* Etiquetas horizontais de filtro rápido (Figura 4) */}
+        {/* Etiquetas horizontais de filtro rápido */}
         <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-          {QUICK_FILTERS.map((chip) => {
+          {quickFilters.map((chip) => {
             const active = activeFilter === chip.id;
             return (
               <button
@@ -232,7 +296,7 @@ export function SearchClient({
         </div>
       </div>
 
-      {/* Buscas Recentes (quando não digitou ainda) */}
+      {/* Buscas Recentes REAIS do usuário (somente quando já pesquisou algo) */}
       {!hasTypedQuery && recent.length > 0 && (
         <section>
           <div className="mb-2.5 flex items-center justify-between">
@@ -256,7 +320,10 @@ export function SearchClient({
               >
                 <button
                   type="button"
-                  onClick={() => setQuery(term)}
+                  onClick={() => {
+                    setQuery(term);
+                    saveRecent(term);
+                  }}
                   className="flex items-center gap-1.5 font-medium hover:text-[#1B6B44]"
                 >
                   <Clock className="h-3 w-3 text-slate-400" />
@@ -276,14 +343,20 @@ export function SearchClient({
         </section>
       )}
 
-      {/* Categorias */}
-      {!hasTypedQuery && (
+      {/* Categorias habilitadas pelo administrador */}
+      {!hasTypedQuery && allowedCategories.length > 0 && (
         <section>
           <h2 className="mb-3 font-display text-sm font-extrabold text-[#1E293B]">
             Categorias
           </h2>
-          <div className="grid grid-cols-4 gap-2.5 md:grid-cols-8">
-            {STORE_CATEGORIES.map((cat) => (
+          <div
+            className={`grid gap-2.5 ${
+              allowedCategories.length <= 2
+                ? "grid-cols-2 sm:grid-cols-4"
+                : "grid-cols-4 md:grid-cols-8"
+            }`}
+          >
+            {allowedCategories.map((cat) => (
               <button
                 key={cat.slug}
                 type="button"
@@ -320,34 +393,35 @@ export function SearchClient({
           </h2>
           <div className="grid gap-3 md:grid-cols-2">
             {filteredStores.map((store) => (
-                <Link
-                  key={store.id}
-                  href={`/loja/${store.slug}`}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs hover:border-emerald-200"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={getStoreLogoUrl(store)}
-                      alt={store.name}
-                      className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate font-display text-sm font-extrabold text-[#1E293B]">
-                        {store.name}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        {store.neighborhood} • {store.estimatedTimeMin}–
-                        {store.estimatedTimeMax} min
-                      </p>
-                      <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-bold text-amber-600">
-                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                        {store.rating.toFixed(1)}
-                      </p>
-                    </div>
+              <Link
+                key={store.id}
+                href={`/loja/${store.slug}`}
+                onClick={() => saveRecent(query || store.name)}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs hover:border-emerald-200"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={getStoreLogoUrl(store)}
+                    alt={store.name}
+                    className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-sm font-extrabold text-[#1E293B]">
+                      {store.name}
+                    </p>
+                    <p className="truncate text-xs text-slate-500">
+                      {store.neighborhood} • {store.estimatedTimeMin}–
+                      {store.estimatedTimeMax} min
+                    </p>
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-bold text-amber-600">
+                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                      {store.rating.toFixed(1)}
+                    </p>
                   </div>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
-                </Link>
+                </div>
+                <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
+              </Link>
             ))}
           </div>
         </section>
@@ -375,14 +449,15 @@ export function SearchClient({
                 Nenhum produto encontrado
               </p>
               <p className="mt-1 text-sm text-slate-500">
-                Tente digitar só o começo do nome (ex.: &quot;pão&quot;, &quot;tomate&quot;,
-                &quot;café&quot; ou &quot;açaí&quot;).
+                Tente digitar só o começo do nome (ex.: &quot;arroz&quot;,
+                &quot;café&quot;, &quot;leite&quot; ou &quot;lanche&quot;).
               </p>
               <button
                 type="button"
                 onClick={() => {
                   setQuery("");
                   setActiveFilter("tudo");
+                  inputRef.current?.focus();
                 }}
                 className="mt-4 min-h-11 rounded-xl bg-[#1B6B44] px-5 font-display text-sm font-bold text-white"
               >
@@ -390,7 +465,12 @@ export function SearchClient({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+            <div
+              className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4"
+              onClick={() => {
+                if (hasTypedQuery) saveRecent(query);
+              }}
+            >
               {filteredProducts.map((item) => (
                 <ProductCard
                   key={item.id}

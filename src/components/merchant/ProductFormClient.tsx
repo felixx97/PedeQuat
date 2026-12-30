@@ -54,6 +54,7 @@ import {
   parseCurrencyMaskToCents,
 } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
+import { compressClientImage } from "@/lib/client-image";
 
 const PRESET_PHOTOS = [
   {
@@ -81,36 +82,6 @@ const PRESET_PHOTOS = [
     url: "https://images.unsplash.com/photo-1590301157890-4815ed356bc4?auto=format&fit=crop&w=480&q=80",
   },
 ];
-
-/** Comprime a foto no navegador (máx. 720px, WebP/JPEG leve) antes do upload. */
-async function compressImageFile(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const maxDim = 720;
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Falha ao preparar imagem.");
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-
-  const tryEncode = (type: string, quality: number) =>
-    new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((blob) => resolve(blob), type, quality)
-    );
-
-  const webp = await tryEncode("image/webp", 0.8);
-  if (webp && webp.type === "image/webp" && webp.size <= 550 * 1024) {
-    return webp;
-  }
-  const jpeg = await tryEncode("image/jpeg", 0.82);
-  if (jpeg) return jpeg;
-  throw new Error("Não foi possível comprimir a imagem.");
-}
 
 export function ProductFormClient({
   categories,
@@ -264,7 +235,7 @@ export function ProductFormClient({
     setUploadError(null);
     setUploadingPhoto(true);
     try {
-      const compressed = await compressImageFile(file);
+      const compressed = await compressClientImage(file, 720, 550 * 1024);
       const ext = compressed.type === "image/webp" ? "webp" : "jpg";
       const formData = new FormData();
       formData.append(
@@ -432,7 +403,7 @@ export function ProductFormClient({
           : "Produto cadastrado e salvo com sucesso!"
       );
       setTimeout(() => {
-        router.push("/lojista/produtos");
+        router.push("/lojista/produtos", { scroll: false });
         router.refresh();
       }, 750);
     } finally {

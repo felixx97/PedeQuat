@@ -31,14 +31,17 @@ import type {
   Store,
   StoreCategorySlug,
   StoreSectionCategory,
+  StorefrontLayoutMode,
   UserRecord,
 } from "@/types/domain";
 import { normalizeCatalogName } from "@/data/seed";
 import {
+  STORE_CATEGORIES,
   calcWeightedPriceCents,
   evaluateStoreOpenStatus,
   formatBRL,
   formatWeightGrams,
+  getDefaultLayoutModeForCategory,
   getEffectivePriceCents,
   slugify,
 } from "@/lib/format";
@@ -119,6 +122,10 @@ function mapStore(r: RowDataPacket): Store {
     logoUrl: resolvedLogo,
     bannerUrl: r.banner_url ?? undefined,
     brandColor: r.brand_color ?? undefined,
+    layoutMode:
+      r.layout_mode === "FOOD" || r.layout_mode === "MARKET"
+        ? (r.layout_mode as StorefrontLayoutMode)
+        : undefined,
     deliveryScheduleNote: r.delivery_schedule_note ?? undefined,
     createdAt: String(r.created_at),
     approvedAt: r.approved_at ?? undefined,
@@ -780,6 +787,7 @@ export const storesRepo = {
     ownerId: string;
     name: string;
     category: StoreCategorySlug;
+    layoutMode?: StorefrontLayoutMode;
     description: string;
     address: string;
     neighborhood: string;
@@ -796,6 +804,9 @@ export const storesRepo = {
       ? `${baseSlug}-${crypto.randomUUID().slice(0, 4)}`
       : baseSlug;
 
+    const resolvedLayoutMode =
+      input.layoutMode ?? getDefaultLayoutModeForCategory(input.category);
+
     const store: Store = {
       id: `store-${crypto.randomUUID().slice(0, 8)}`,
       ownerId: input.ownerId,
@@ -803,6 +814,7 @@ export const storesRepo = {
       name: input.name.trim(),
       slug: uniqueSlug,
       category: input.category,
+      layoutMode: resolvedLayoutMode,
       description: input.description.trim(),
       shortTagline: `${input.neighborhood} • Comércio local`,
       address: input.address.trim(),
@@ -824,22 +836,40 @@ export const storesRepo = {
       createdAt: new Date().toISOString(),
     };
 
-    const defaultCats: StoreSectionCategory[] = [
-      {
-        id: `cat-${crypto.randomUUID().slice(0, 8)}`,
-        storeId: store.id,
-        name: "Destaques",
-        slug: "destaques",
-        sortOrder: 1,
-      },
-      {
-        id: `cat-${crypto.randomUUID().slice(0, 8)}`,
-        storeId: store.id,
-        name: "Produtos Gerais",
-        slug: "produtos-gerais",
-        sortOrder: 2,
-      },
-    ];
+    const defaultCats: StoreSectionCategory[] =
+      resolvedLayoutMode === "FOOD"
+        ? [
+            {
+              id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+              storeId: store.id,
+              name: "Lanches & Pratos",
+              slug: "lanches-e-pratos",
+              sortOrder: 1,
+            },
+            {
+              id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+              storeId: store.id,
+              name: "Bebidas",
+              slug: "bebidas",
+              sortOrder: 2,
+            },
+          ]
+        : [
+            {
+              id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+              storeId: store.id,
+              name: "Destaques",
+              slug: "destaques",
+              sortOrder: 1,
+            },
+            {
+              id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+              storeId: store.id,
+              name: "Produtos Gerais",
+              slug: "produtos-gerais",
+              sortOrder: 2,
+            },
+          ];
 
     if (isMysqlEnabled()) {
       const pool = await ensureMysqlReady();
@@ -850,8 +880,8 @@ export const storesRepo = {
           opening_hours, delivery_fee_cents, estimated_time_min, estimated_time_max,
           accepts_delivery, accepts_pickup, rating, review_count, status,
           rejection_reason, featured_promo_title, featured_promo_badge,
-          banner_tone, created_at, approved_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          banner_tone, layout_mode, created_at, approved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           store.id,
           store.ownerId,
@@ -880,6 +910,7 @@ export const storesRepo = {
           null,
           null,
           store.bannerTone,
+          store.layoutMode ?? null,
           store.createdAt,
           null,
         ]
@@ -917,7 +948,8 @@ export const storesRepo = {
           opening_hours = ?, delivery_fee_cents = ?, estimated_time_min = ?,
           estimated_time_max = ?, accepts_delivery = ?, accepts_pickup = ?,
           featured_promo_title = ?, featured_promo_badge = ?,
-          logo_url = ?, banner_url = ?, brand_color = ?, delivery_schedule_note = ?
+          logo_url = ?, banner_url = ?, brand_color = ?, layout_mode = ?,
+          delivery_schedule_note = ?
          WHERE id = ?`,
         [
           merged.name,
@@ -940,6 +972,7 @@ export const storesRepo = {
           merged.logoUrl || null,
           merged.bannerUrl || null,
           merged.brandColor || null,
+          merged.layoutMode || null,
           merged.deliveryScheduleNote || null,
           storeId,
         ]
@@ -2673,6 +2706,74 @@ export const emailsRepo = {
 
     mutateDatabase((db) => {
       db.emailLogs.unshift(log);
+    });
+  },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Configurações da Plataforma (ex.: Categorias Visíveis na Tela Inicial)     */
+/* -------------------------------------------------------------------------- */
+
+const ALL_CATEGORY_SLUGS: StoreCategorySlug[] = STORE_CATEGORIES.map(
+  (c) => c.slug
+);
+const VISIBLE_CATEGORIES_META_KEY = "visible_home_categories";
+
+function sanitizeCategorySlugs(raw: unknown): StoreCategorySlug[] {
+  if (!Array.isArray(raw)) return ALL_CATEGORY_SLUGS;
+  const validSet = new Set<string>(ALL_CATEGORY_SLUGS);
+  const filtered = raw.filter(
+    (item): item is StoreCategorySlug =>
+      typeof item === "string" && validSet.has(item)
+  );
+  // Mantém a ordem oficial de STORE_CATEGORIES e evita duplicatas
+  return ALL_CATEGORY_SLUGS.filter((slug) => filtered.includes(slug));
+}
+
+export const platformSettingsRepo = {
+  /**
+   * Retorna as categorias habilitadas pelo administrador para a tela inicial.
+   * Caso ainda não exista configuração salva no banco, retorna todas por padrão.
+   */
+  async getVisibleHomeCategories(): Promise<StoreCategorySlug[]> {
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT meta_value FROM app_meta WHERE meta_key = ? LIMIT 1",
+        [VISIBLE_CATEGORIES_META_KEY]
+      );
+      if (!rows[0]?.meta_value) return ALL_CATEGORY_SLUGS;
+      try {
+        return sanitizeCategorySlugs(JSON.parse(String(rows[0].meta_value)));
+      } catch {
+        return ALL_CATEGORY_SLUGS;
+      }
+    }
+
+    const db = readDatabase();
+    if (db.visibleHomeCategories === undefined) return ALL_CATEGORY_SLUGS;
+    return sanitizeCategorySlugs(db.visibleHomeCategories);
+  },
+
+  /** Salva a lista de categorias visíveis na tela inicial (uso exclusivo do /admin). */
+  async setVisibleHomeCategories(
+    slugs: StoreCategorySlug[]
+  ): Promise<StoreCategorySlug[]> {
+    const clean = sanitizeCategorySlugs(slugs);
+    if (isMysqlEnabled()) {
+      const pool = await ensureMysqlReady();
+      await pool.execute(
+        `INSERT INTO app_meta (meta_key, meta_value)
+         VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value)`,
+        [VISIBLE_CATEGORIES_META_KEY, JSON.stringify(clean)]
+      );
+      return clean;
+    }
+
+    return mutateDatabase((db) => {
+      db.visibleHomeCategories = clean;
+      return clean;
     });
   },
 };

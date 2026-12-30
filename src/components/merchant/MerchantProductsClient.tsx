@@ -6,7 +6,7 @@
  * =============================================================================
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -23,6 +23,17 @@ import type { Product } from "@/types/domain";
 import { formatBRL, getEffectivePriceCents } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
 
+type CatalogFilter = "all" | "featured" | "alerts" | "hidden";
+
+const CATALOG_STATE_KEY = "pedequat_merchant_catalog_state_v1";
+
+interface SavedCatalogState {
+  scrollY: number;
+  query: string;
+  filter: CatalogFilter;
+  shouldRestore: boolean;
+}
+
 export function MerchantProductsClient({
   initialProducts,
 }: {
@@ -30,9 +41,77 @@ export function MerchantProductsClient({
 }) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<
-    "all" | "featured" | "alerts" | "hidden"
-  >("all");
+  const [filter, setFilter] = useState<CatalogFilter>("all");
+  const pendingScrollYRef = useRef<number | null>(null);
+  const stateRef = useRef<{ query: string; filter: CatalogFilter }>({
+    query: "",
+    filter: "all",
+  });
+
+  useEffect(() => {
+    stateRef.current = { query, filter };
+  }, [query, filter]);
+
+  /** Grava posição atual de scroll, busca e aba antes de sair para criar/editar um item. */
+  const persistCatalogState = useCallback((shouldRestore = true) => {
+    try {
+      const payload: SavedCatalogState = {
+        scrollY: typeof window !== "undefined" ? window.scrollY : 0,
+        query: stateRef.current.query,
+        filter: stateRef.current.filter,
+        shouldRestore,
+      };
+      sessionStorage.setItem(CATALOG_STATE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignora em modo anônimo sem sessionStorage
+    }
+  }, []);
+
+  // Restaura busca, filtro e posição exata do scroll ao voltar de /novo ou /[id]/editar
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(CATALOG_STATE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as SavedCatalogState;
+        if (saved.shouldRestore) {
+          if (typeof saved.query === "string") setQuery(saved.query);
+          if (saved.filter) setFilter(saved.filter);
+          pendingScrollYRef.current = Math.max(0, Number(saved.scrollY) || 0);
+          sessionStorage.setItem(
+            CATALOG_STATE_KEY,
+            JSON.stringify({ ...saved, shouldRestore: false })
+          );
+        }
+      }
+    } catch {
+      // Ignora
+    }
+
+    // Salva a posição caso o lojista navegue usando gestos/botões do navegador
+    return () => {
+      persistCatalogState(true);
+    };
+  }, [persistCatalogState]);
+
+  // Aplica o scroll salvo somente após o React renderizar a lista com os filtros restaurados
+  useEffect(() => {
+    const targetY = pendingScrollYRef.current;
+    if (targetY === null) return;
+    pendingScrollYRef.current = null;
+
+    const applyScroll = () => {
+      window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
+    };
+    const raf1 = requestAnimationFrame(() => {
+      applyScroll();
+      requestAnimationFrame(applyScroll);
+    });
+    const timer = window.setTimeout(applyScroll, 80);
+    return () => {
+      cancelAnimationFrame(raf1);
+      window.clearTimeout(timer);
+    };
+  }, [query, filter]);
 
   // 1) Filtra a lista do catálogo por aba (Todos, Destaques, Alertas de estoque, Ocultos) + busca por nome/EAN
   const filtered = useMemo(() => {
@@ -95,6 +174,7 @@ export function MerchantProductsClient({
         </div>
         <Link
           href="/lojista/produtos/novo"
+          onClick={() => persistCatalogState(true)}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#1B6B44] px-4 font-display text-xs font-extrabold text-white hover:bg-[#145335]"
         >
           <Plus className="h-4 w-4" />
@@ -251,6 +331,7 @@ export function MerchantProductsClient({
                   </button>
                   <Link
                     href={`/lojista/produtos/${p.id}/editar`}
+                    onClick={() => persistCatalogState(true)}
                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                   >
                     <Edit3 className="h-4 w-4" />

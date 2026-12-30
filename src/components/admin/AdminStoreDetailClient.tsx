@@ -48,6 +48,7 @@ import type {
   Store,
   StoreCategorySlug,
   StoreSectionCategory,
+  StorefrontLayoutMode,
 } from "@/types/domain";
 import {
   ORDER_STATUS_META,
@@ -57,10 +58,13 @@ import {
   formatCurrencyMask,
   formatDateTimeBR,
   formatOpeningHoursRange,
+  getDefaultLayoutModeForCategory,
   getStoreLogoUrl,
   parseCurrencyMaskToCents,
   parseOpeningHours,
+  resolveStoreLayoutMode,
 } from "@/lib/format";
+import { compressClientImage } from "@/lib/client-image";
 import { ProductImage } from "@/components/ui/ProductImage";
 
 const BRAND_PRESETS = [
@@ -71,27 +75,6 @@ const BRAND_PRESETS = [
   "#7C3AED",
   "#1E293B",
 ];
-
-async function compressUpload(file: File, maxDim: number): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas indisponível.");
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  const encode = (type: string, q: number) =>
-    new Promise<Blob | null>((r) => canvas.toBlob((b) => r(b), type, q));
-  const webp = await encode("image/webp", 0.82);
-  if (webp && webp.type === "image/webp" && webp.size <= 550 * 1024) return webp;
-  const jpg = await encode("image/jpeg", 0.84);
-  if (jpg) return jpg;
-  throw new Error("Falha ao comprimir imagem.");
-}
 
 export function AdminStoreDetailClient({
   initialStore,
@@ -128,6 +111,7 @@ export function AdminStoreDetailClient({
   const [form, setForm] = useState({
     name: initialStore.name,
     category: initialStore.category,
+    layoutMode: resolveStoreLayoutMode(initialStore) as StorefrontLayoutMode,
     description: initialStore.description,
     address: initialStore.address,
     neighborhood: initialStore.neighborhood,
@@ -183,7 +167,7 @@ export function AdminStoreDetailClient({
     if (!file) return;
     setUploading(kind);
     try {
-      const compressed = await compressUpload(
+      const compressed = await compressClientImage(
         file,
         kind === "banner" ? 960 : 480
       );
@@ -223,6 +207,7 @@ export function AdminStoreDetailClient({
         body: JSON.stringify({
           name: form.name,
           category: form.category,
+          layoutMode: form.layoutMode,
           description: form.description,
           address: form.address,
           neighborhood: form.neighborhood,
@@ -686,12 +671,14 @@ export function AdminStoreDetailClient({
               </label>
               <select
                 value={form.category}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextCat = e.target.value as StoreCategorySlug;
                   setForm({
                     ...form,
-                    category: e.target.value as StoreCategorySlug,
-                  })
-                }
+                    category: nextCat,
+                    layoutMode: getDefaultLayoutModeForCategory(nextCat),
+                  });
+                }}
                 className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 text-sm"
               >
                 {STORE_CATEGORIES.map((c) => (
@@ -700,6 +687,36 @@ export function AdminStoreDetailClient({
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-xs font-bold text-slate-600">
+                Modelo da Vitrine Pública
+              </label>
+              <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    id: "MARKET" as const,
+                    label: "Mercado / Mercearia / Farmácia (Prateleiras)",
+                  },
+                  {
+                    id: "FOOD" as const,
+                    label: "Lanchonete / Pizzaria / Restaurante (Cardápio)",
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setForm({ ...form, layoutMode: opt.id })}
+                    className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                      form.layoutMode === opt.id
+                        ? "border-[#1B6B44] bg-emerald-50 text-[#1B6B44]"
+                        : "border-slate-200 bg-[#F9FAF8] text-slate-600"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="sm:col-span-2">
               <label className="text-xs font-bold text-slate-600">

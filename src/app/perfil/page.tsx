@@ -33,36 +33,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
 import type { Order } from "@/types/domain";
 import { ORDER_STATUS_META, formatBRL } from "@/lib/format";
-
-/** Comprime a foto de perfil no navegador (máx. 400px, WebP/JPEG leve). */
-async function compressAvatarFile(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const maxDim = 400;
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Falha ao preparar imagem.");
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-
-  const tryEncode = (type: string, quality: number) =>
-    new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((blob) => resolve(blob), type, quality)
-    );
-
-  const webp = await tryEncode("image/webp", 0.82);
-  if (webp && webp.type === "image/webp" && webp.size <= 400 * 1024) {
-    return webp;
-  }
-  const jpeg = await tryEncode("image/jpeg", 0.84);
-  if (jpeg) return jpeg;
-  throw new Error("Não foi possível comprimir a foto.");
-}
+import { compressClientImage } from "@/lib/client-image";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -143,7 +114,7 @@ export default function ProfilePage() {
     setErrorMsg(null);
     setUploadingAvatar(true);
     try {
-      const compressed = await compressAvatarFile(file);
+      const compressed = await compressClientImage(file, 400, 400 * 1024);
       const ext = compressed.type === "image/webp" ? "webp" : "jpg";
       const formData = new FormData();
       formData.append(

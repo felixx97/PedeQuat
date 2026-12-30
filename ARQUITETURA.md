@@ -60,14 +60,15 @@ pedequat/
     │   └── CartContext.tsx        # Sacola local (zerada automaticamente ao trocar de conta)
     ├── lib/
     │   ├── pix.ts                 # Gerador BR Code EMVCo (CRC16-CCITT + normalização de chave Pix)
-    │   ├── format.ts              # Motor de horário (America/Belem), moeda BRL, status e WhatsApp
+    │   ├── format.ts              # Motor de horário (America/Belem), moeda BRL, layoutMode, status e WhatsApp
+    │   ├── client-image.ts        # Compressão única WebP/JPEG no navegador (usada em todo o app)
     │   ├── auth/                  # Sessão HMAC-SHA256, bcryptjs e guardas (requireAdmin / requireApprovedMerchant)
     │   ├── email/mailer.ts        # Envio SMTP (Hostinger) para múltiplos e-mails do admin
     │   ├── security/rate-limit.ts # Proteção contra excesso de requisições por IP
     │   ├── validation/schemas.ts  # Schemas Zod compartilhados pelas APIs
     │   └── repositories/
-    │       ├── mysql-store.ts     # Pool MySQL, bootstrap automático e seed inicial único
-    │       └── index.ts           # Repositórios de dados (users, stores, products, orders, etc.)
+    │       ├── mysql-store.ts     # Pool MySQL, bootstrap automático e evolução segura de colunas
+    │       └── index.ts           # Repositórios (users, stores, products, orders, platformSettings, etc.)
     ├── types/domain.ts            # Contratos TypeScript das entidades do sistema
     └── middleware.ts              # Barreira inicial server-side protegendo /lojista e /admin
 ```
@@ -89,7 +90,10 @@ pedequat/
    - `src/lib/pix.ts` gera o BR Code EMV com o valor exato da compra e o número do pedido no `TxID`. `PixPaymentBox.tsx` renderiza o QR Code no próprio navegador.
 5. **Notificações e sincronização ao vivo:**
    - `/lojista/pedidos` e `/pedidos` atualizam automaticamente a cada 10s (e `/pedidos/[codigo]` a cada 5s).
-   - `/api/notifications` + `NotificationBell.tsx` avisam sobre novos pedidos, estoque zerado, estoque baixo e aprovações pendentes, com banner flutuante, som suave (Web Audio API) e notificação do navegador/Android.
+   - `/api/notifications` + `NotificationBell.tsx` avisam sobre novos pedidos, estoque zerado, estoque baixo e aprovações pendentes, com banner flutuante, som suave (Web Audio API) e notificação do navegador/Android via `public/sw.js`.
+6. **Controle administrativo de categorias e vitrine dupla por segmento:**
+   - A tabela `app_meta` (`visible_home_categories`) guarda quais categorias o administrador habilitou na Home e na Busca.
+   - A coluna `stores.layout_mode` (`MARKET` ou `FOOD`, com fallback automático pelo segmento) define se a vitrine da loja usa o padrão de prateleiras horizontais (Mercados/Farmácias) ou capa + Destaques + cardápio em lista (Lanchonetes/Pizzarias), ambos com o bloco **"Peça novamente"**.
 
 ---
 

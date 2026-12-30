@@ -7,7 +7,11 @@
 import type { Metadata } from "next";
 import { AppShell } from "@/components/layout/AppShell";
 import { SearchClient } from "@/components/storefront/SearchClient";
-import { productsRepo, storesRepo } from "@/lib/repositories";
+import {
+  platformSettingsRepo,
+  productsRepo,
+  storesRepo,
+} from "@/lib/repositories";
 
 export const dynamic = "force-dynamic";
 
@@ -20,18 +24,21 @@ export const metadata: Metadata = {
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; foco?: string }>;
 }) {
-  const { q = "" } = await searchParams;
-  const [stores, products] = await Promise.all([
+  const { q = "", foco } = await searchParams;
+  const [stores, products, visibleCategories] = await Promise.all([
     storesRepo.listApproved(),
     productsRepo.listPublic(),
+    platformSettingsRepo.getVisibleHomeCategories(),
   ]);
 
   return (
     <AppShell>
       <SearchClient
         initialQuery={q}
+        autoFocusInput={foco === "1" || !q.trim()}
+        visibleCategories={visibleCategories}
         initialStores={stores}
         initialProducts={products}
       />

@@ -16,11 +16,15 @@ import Link from "next/link";
 import {
   CheckCircle2,
   ExternalLink,
+  Eye,
+  EyeOff,
+  Loader2,
   MapPin,
   PauseCircle,
   PlayCircle,
   Search,
   Settings2,
+  Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -30,14 +34,17 @@ import type {
   Order,
   PublicUser,
   Store,
+  StoreCategorySlug,
 } from "@/types/domain";
 import {
   ORDER_STATUS_META,
+  STORE_CATEGORIES,
   formatBRL,
   formatDateTimeBR,
   getCategoryMeta,
   getStoreLogoUrl,
 } from "@/lib/format";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 
 type AdminStore = Store & { ownerName: string; ownerEmail: string };
 
@@ -58,6 +65,8 @@ export function AdminApprovalClient({
   emailLogs,
   initialUsers,
   recentOrders,
+  initialVisibleCategories,
+  storageMode,
 }: {
   adminEmail: string;
   initialStores: AdminStore[];
@@ -65,16 +74,23 @@ export function AdminApprovalClient({
   emailLogs: EmailNotificationLog[];
   initialUsers: PublicUser[];
   recentOrders: Order[];
+  initialVisibleCategories: StoreCategorySlug[];
+  storageMode: "mysql" | "local";
 }) {
   const [stores, setStores] = useState<AdminStore[]>(initialStores);
   const [users, setUsers] = useState<PublicUser[]>(initialUsers);
+  const [visibleCategories, setVisibleCategories] = useState<
+    StoreCategorySlug[]
+  >(initialVisibleCategories);
+  const [savingCategories, setSavingCategories] = useState(false);
+  const [categoriesNotice, setCategoriesNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [storeSearch, setStoreSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "APPROVED" | "DISABLED" | "PENDING"
   >("ALL");
   const [tab, setTab] = useState<
-    "STORES" | "PENDING" | "ORDERS" | "USERS" | "EMAILS"
+    "STORES" | "PENDING" | "CATEGORIES" | "ORDERS" | "USERS" | "EMAILS"
   >("STORES");
 
   const pendingStores = stores.filter((s) => s.status === "PENDING");
@@ -179,6 +195,54 @@ export function AdminApprovalClient({
     }
   };
 
+  const persistVisibleCategories = async (next: StoreCategorySlug[]) => {
+    setSavingCategories(true);
+    setCategoriesNotice(null);
+    const previous = visibleCategories;
+    setVisibleCategories(next);
+    try {
+      const res = await fetch("/api/admin/categories", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visibleCategories: next }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setVisibleCategories(data.visibleCategories);
+        setCategoriesNotice(
+          "Categorias da tela inicial atualizadas com sucesso!"
+        );
+        setTimeout(() => setCategoriesNotice(null), 3500);
+      } else {
+        setVisibleCategories(previous);
+        window.alert("Não foi possível atualizar as categorias visíveis.");
+      }
+    } catch {
+      setVisibleCategories(previous);
+      window.alert("Erro de conexão ao salvar categorias.");
+    } finally {
+      setSavingCategories(false);
+    }
+  };
+
+  const toggleHomeCategory = (slug: StoreCategorySlug) => {
+    const exists = visibleCategories.includes(slug);
+    const next = exists
+      ? visibleCategories.filter((c) => c !== slug)
+      : STORE_CATEGORIES.map((c) => c.slug).filter(
+          (c) => c === slug || visibleCategories.includes(c)
+        );
+    persistVisibleCategories(next);
+  };
+
+  const enableOnlyPopulatedCategories = () => {
+    const populated = new Set(approvedStores.map((s) => s.category));
+    const next = STORE_CATEGORIES.map((c) => c.slug).filter((slug) =>
+      populated.has(slug)
+    );
+    persistVisibleCategories(next);
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 pt-5 md:px-0 md:pt-8">
       {/* Cabeçalho editorial limpo */}
@@ -200,8 +264,14 @@ export function AdminApprovalClient({
 
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700">
-            <span className="h-2 w-2 rounded-full bg-emerald-600" />
-            MySQL conectado
+            <span
+              className={`h-2 w-2 rounded-full ${
+                storageMode === "mysql" ? "bg-emerald-600" : "bg-amber-500"
+              }`}
+            />
+            {storageMode === "mysql"
+              ? "MySQL conectado"
+              : "Modo local (.local-data)"}
           </span>
         </div>
       </header>
@@ -268,6 +338,11 @@ export function AdminApprovalClient({
             id: "PENDING" as const,
             label: "Aprovações",
             count: pendingStores.length,
+          },
+          {
+            id: "CATEGORIES" as const,
+            label: "Categorias",
+            count: visibleCategories.length,
           },
           { id: "ORDERS" as const, label: "Pedidos", count: recentOrders.length },
           { id: "USERS" as const, label: "Usuários", count: users.length },
@@ -538,7 +613,128 @@ export function AdminApprovalClient({
         </div>
       )}
 
-      {/* ABA 3: PEDIDOS */}
+      {/* ABA 3: CONTROLE DE CATEGORIAS DA TELA INICIAL */}
+      {tab === "CATEGORIES" && (
+        <div className="space-y-4">
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="font-display text-base font-extrabold text-slate-900">
+                Categorias visíveis na Tela Inicial e na Busca
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Ative apenas as categorias que já possuem lojas ativas na cidade
+                (ex.: deixe só Mercados enquanto novas lojas entram). Novos
+                lojistas continuam podendo escolher qualquer segmento no
+                cadastro.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={savingCategories}
+                onClick={enableOnlyPopulatedCategories}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-[#1B6B44] hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Só com lojas ativas
+              </button>
+              <button
+                type="button"
+                disabled={savingCategories}
+                onClick={() =>
+                  persistVisibleCategories(STORE_CATEGORIES.map((c) => c.slug))
+                }
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Ativar todas
+              </button>
+            </div>
+          </div>
+
+          {categoriesNotice && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-[#1B6B44]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {categoriesNotice}
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {STORE_CATEGORIES.map((cat) => {
+              const isVisible = visibleCategories.includes(cat.slug);
+              const activeStoresInCat = approvedStores.filter(
+                (s) => s.category === cat.slug
+              ).length;
+
+              return (
+                <div
+                  key={cat.slug}
+                  className={`flex items-center justify-between gap-3 rounded-2xl border p-4 transition ${
+                    isVisible
+                      ? "border-emerald-200 bg-white shadow-2xs"
+                      : "border-slate-200/80 bg-slate-50/70 opacity-80"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                        isVisible
+                          ? `${cat.accentBg} ${cat.accentText}`
+                          : "bg-slate-200/70 text-slate-400"
+                      }`}
+                    >
+                      <CategoryIcon iconKey={cat.iconKey} className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate font-display text-sm font-extrabold text-slate-900">
+                          {cat.label}
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            activeStoresInCat > 0
+                              ? "bg-emerald-50 text-[#1B6B44]"
+                              : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {activeStoresInCat}{" "}
+                          {activeStoresInCat === 1
+                            ? "loja ativa"
+                            : "lojas ativas"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
+                        {cat.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={savingCategories}
+                    onClick={() => toggleHomeCategory(cat.slug)}
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition disabled:opacity-50 ${
+                      isVisible
+                        ? "bg-[#1B6B44] text-white hover:bg-[#145335]"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {savingCategories ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : isVisible ? (
+                      <Eye className="h-3.5 w-3.5" />
+                    ) : (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    )}
+                    {isVisible ? "Ativa" : "Oculta"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ABA 4: PEDIDOS */}
       {tab === "ORDERS" && (
         <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           {recentOrders.length === 0 ? (
