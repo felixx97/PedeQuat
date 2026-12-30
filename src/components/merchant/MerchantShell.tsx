@@ -14,7 +14,7 @@
  *   "← Voltar" e "X" de fechar no topo.
  */
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -37,6 +37,14 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import {
+  getPreviousVisitedRoute,
+  getTabLastPath,
+  popVisitedRoute,
+  pushVisitedRoute,
+  saveRouteScroll,
+  saveTabLastPath,
+} from "@/lib/nav-state";
 import { NotificationBell } from "@/components/ui/NotificationBell";
 
 const NAV_LINKS = [
@@ -100,6 +108,55 @@ export function MerchantShell({
 
   const isSubpage = pathname !== "/lojista";
   const subpageMeta = getSubpageMeta(pathname);
+
+  // Mantém pilha real de rotas do lojista e última rota da aba Admin
+  useEffect(() => {
+    pushVisitedRoute(pathname);
+    saveTabLastPath("merchant", pathname);
+
+    let scrollTimer: number | null = null;
+    const onScroll = () => {
+      if (scrollTimer !== null) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        saveRouteScroll(pathname);
+      }, 120);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      saveRouteScroll(pathname);
+    };
+  }, [pathname]);
+
+  /**
+   * Botão "← Voltar" inteligente: retorna EXATAMENTE para a tela anterior de onde
+   * o lojista veio (ex.: veio de `/lojista` para `/lojista/produtos/novo` -> volta
+   * para `/lojista` na mesma posição de scroll; veio de `/lojista/produtos` ->
+   * volta para `/lojista/produtos` no mesmo scroll e filtro).
+   */
+  const handleSubpageBack = () => {
+    saveRouteScroll(pathname);
+    const prev = getPreviousVisitedRoute(pathname);
+    popVisitedRoute(pathname);
+    const target =
+      prev && prev.startsWith("/lojista") ? prev : subpageMeta.backHref;
+    router.push(target, { scroll: false });
+  };
+
+  const handleCloseToDashboard = () => {
+    saveRouteScroll(pathname);
+    saveTabLastPath("merchant", "/lojista");
+    router.push("/lojista", { scroll: false });
+  };
+
+  const handleGoToExploreTab = () => {
+    saveRouteScroll(pathname);
+    const remembered = getTabLastPath("explore");
+    const target = remembered && remembered.startsWith("/") ? remembered : "/";
+    router.push(target, { scroll: false });
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -220,26 +277,27 @@ export function MerchantShell({
               <div className="sticky top-[53px] z-20 rounded-t-3xl border-b border-slate-100 bg-white/95 px-4 pb-3 pt-2.5 backdrop-blur-md md:top-0">
                 <div className="mx-auto mb-2.5 h-1.5 w-11 rounded-full bg-slate-200 md:hidden" />
                 <div className="flex items-center justify-between gap-2">
-                  <Link
-                    href={subpageMeta.backHref}
-                    scroll={subpageMeta.backHref !== "/lojista/produtos"}
+                  <button
+                    type="button"
+                    onClick={handleSubpageBack}
                     className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F9FAF8] px-3 font-display text-xs font-extrabold text-[#1E293B] transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#1B6B44]"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     Voltar
-                  </Link>
+                  </button>
 
                   <span className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-slate-500">
                     {subpageMeta.title}
                   </span>
 
-                  <Link
-                    href="/lojista"
+                  <button
+                    type="button"
+                    onClick={handleCloseToDashboard}
                     aria-label="Fechar e voltar ao painel"
                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-[#F9FAF8] text-slate-600 transition hover:bg-rose-50 hover:text-rose-700"
                   >
                     <X className="h-4 w-4" />
-                  </Link>
+                  </button>
                 </div>
               </div>
 
@@ -253,39 +311,34 @@ export function MerchantShell({
         )}
       </div>
 
-      {/* Bottom Nav Mobile FLUTUANTE UNIFICADO (mesma barra flutuante do app) */}
+      {/* Bottom Nav Mobile FLUTUANTE UNIFICADO (com memória de abas) */}
       <nav
         aria-label="Navegação principal"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 md:hidden"
       >
         <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-around rounded-2xl border border-slate-200/90 bg-white/95 px-1.5 py-1.5 shadow-[0_10px_32px_rgba(15,23,42,0.16)] backdrop-blur-xl">
+          <button
+            type="button"
+            onClick={handleGoToExploreTab}
+            className="flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 active:scale-95"
+          >
+            <span className="flex h-5 w-5 items-center justify-center">
+              <Home className="h-[19px] w-[19px]" />
+            </span>
+            <span className="font-display leading-none">Início</span>
+          </button>
+
           {[
-            { href: "/", label: "Início", icon: Home, active: false },
-            { href: "/busca", label: "Busca", icon: Search, active: false },
-            {
-              href: "/pedidos",
-              label: "Pedidos",
-              icon: ClipboardList,
-              active: false,
-            },
-            {
-              href: "/lojista",
-              label: "Admin",
-              icon: StoreIcon,
-              active: pathname.startsWith("/lojista"),
-            },
-            { href: "/perfil", label: "Perfil", icon: User, active: false },
+            { href: "/busca", label: "Busca", icon: Search },
+            { href: "/pedidos", label: "Pedidos", icon: ClipboardList },
           ].map((item) => {
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${
-                  item.active
-                    ? "bg-[#1B6B44] text-white shadow-xs"
-                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
-                }`}
+                scroll={false}
+                className="flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 active:scale-95"
               >
                 <span className="flex h-5 w-5 items-center justify-center">
                   <Icon className="h-[19px] w-[19px]" />
@@ -294,6 +347,28 @@ export function MerchantShell({
               </Link>
             );
           })}
+
+          <button
+            type="button"
+            onClick={handleCloseToDashboard}
+            className="flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl bg-[#1B6B44] px-2.5 py-1 text-[11px] font-extrabold text-white shadow-xs transition active:scale-95"
+          >
+            <span className="flex h-5 w-5 items-center justify-center">
+              <StoreIcon className="h-[19px] w-[19px]" />
+            </span>
+            <span className="font-display leading-none">Admin</span>
+          </button>
+
+          <Link
+            href="/perfil"
+            scroll={false}
+            className="flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 active:scale-95"
+          >
+            <span className="flex h-5 w-5 items-center justify-center">
+              <User className="h-[19px] w-[19px]" />
+            </span>
+            <span className="font-display leading-none">Perfil</span>
+          </Link>
         </div>
       </nav>
     </div>

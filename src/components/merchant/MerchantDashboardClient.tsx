@@ -12,7 +12,7 @@
  *   Logística & Raio de Entrega e Financeiro & Fechamento
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -38,6 +38,11 @@ import {
   formatTimeBR,
   getStoreLogoUrl,
 } from "@/lib/format";
+import {
+  readRouteScroll,
+  restoreWindowScroll,
+  saveRouteScroll,
+} from "@/lib/nav-state";
 
 export function MerchantDashboardClient({
   initialStore,
@@ -52,6 +57,14 @@ export function MerchantDashboardClient({
 }) {
   const [store, setStore] = useState(initialStore);
   const [toggling, setToggling] = useState(false);
+
+  // Restaura a posição exata do scroll no Painel Lojista ao voltar de qualquer subtela
+  useEffect(() => {
+    const savedY = readRouteScroll("/lojista");
+    if (savedY && savedY > 0) {
+      return restoreWindowScroll(savedY);
+    }
+  }, []);
 
   const pendingOrders = orders.filter((o) => o.status === "RECEIVED");
   const inProgressOrders = orders.filter(
@@ -204,6 +217,7 @@ export function MerchantDashboardClient({
 
         <Link
           href="/lojista/pedidos"
+          onClick={() => saveRouteScroll("/lojista")}
           className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white font-display text-sm font-extrabold text-[#1B6B44] shadow-xs transition hover:bg-emerald-50"
         >
           <ClipboardList className="h-4 w-4" />
@@ -377,6 +391,7 @@ function ShortcutRow({
   return (
     <Link
       href={href}
+      onClick={() => saveRouteScroll("/lojista")}
       className="flex min-h-16 items-center justify-between gap-3 px-4 py-3 transition hover:bg-emerald-50/40"
     >
       <div className="flex min-w-0 items-center gap-3">

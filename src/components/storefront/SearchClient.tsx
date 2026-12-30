@@ -30,6 +30,10 @@ import {
   evaluateStoreOpenStatus,
   getStoreLogoUrl,
 } from "@/lib/format";
+import {
+  filterAndRankProductsByTitle,
+  normalizeSearchText,
+} from "@/lib/nav-state";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProductCard } from "@/components/storefront/ProductCard";
 
@@ -178,9 +182,9 @@ export function SearchClient({
     }
   };
 
-  // 3) Filtra lojas no navegador sobre o catálogo já vindo do SSR
+  // 3) Filtra lojas no navegador sobre o catálogo já vindo do SSR (sem acentos)
   const filteredStores = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeSearchText(query);
     return initialStores.filter((store) => {
       if (onlyOpen && !evaluateStoreOpenStatus(store).isOpenNow) return false;
       if (
@@ -192,34 +196,28 @@ export function SearchClient({
       }
       if (!q) return true;
       return (
-        store.name.toLowerCase().includes(q) ||
-        store.description.toLowerCase().includes(q) ||
-        store.shortTagline.toLowerCase().includes(q) ||
-        store.neighborhood.toLowerCase().includes(q)
+        normalizeSearchText(store.name).includes(q) ||
+        normalizeSearchText(store.neighborhood).includes(q)
       );
     });
   }, [initialStores, query, activeFilter, onlyOpen]);
 
-  // 4) Filtra produtos pelo nome, marca/origem, categoria ou nome da loja
+  // 4) Filtra produtos ESTRITAMENTE pelo título (`p.name`), sem puxar pela descrição
   const filteredProducts = useMemo(() => {
     if (activeFilter === "lojas") return [];
-    const q = query.trim().toLowerCase();
-    return initialProducts.filter((p) => {
+    const byCategory = initialProducts.filter((p) => {
       if (
         activeFilter !== "tudo" &&
         p.storeCategory !== activeFilter &&
-        !p.categoryName.toLowerCase().includes(activeFilter)
+        !normalizeSearchText(p.categoryName).includes(
+          normalizeSearchText(activeFilter)
+        )
       ) {
         return false;
       }
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.brandOrigin.toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q) ||
-        p.storeName.toLowerCase().includes(q)
-      );
+      return true;
     });
+    return filterAndRankProductsByTitle(byCategory, query);
   }, [initialProducts, query, activeFilter]);
 
   const hasTypedQuery = query.trim().length > 0;
@@ -239,12 +237,13 @@ export function SearchClient({
           <Search className="pointer-events-none absolute left-4 h-4 w-4 text-slate-400" />
           <input
             ref={inputRef}
-            type="search"
+            type="text"
+            inputMode="search"
             autoFocus={autoFocusInput}
             enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar produtos, marcas ou lojas..."
+            placeholder="Buscar produtos ou lojas..."
             className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-11 pr-24 text-sm text-[#1E293B] shadow-xs outline-none focus:border-[#1B6B44] focus:ring-2 focus:ring-[#1B6B44]/15"
           />
           {query && (

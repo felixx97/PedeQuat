@@ -17,7 +17,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowRight,
   Barcode,
@@ -55,6 +55,7 @@ import {
 } from "@/lib/format";
 import { ProductImage } from "@/components/ui/ProductImage";
 import { compressClientImage } from "@/lib/client-image";
+import { getPreviousVisitedRoute, popVisitedRoute } from "@/lib/nav-state";
 
 const PRESET_PHOTOS = [
   {
@@ -91,6 +92,7 @@ export function ProductFormClient({
   initialProduct?: Product;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const isEditing = Boolean(initialProduct);
 
   const [ean, setEan] = useState(initialProduct?.ean ?? "");
@@ -403,7 +405,11 @@ export function ProductFormClient({
           : "Produto cadastrado e salvo com sucesso!"
       );
       setTimeout(() => {
-        router.push("/lojista/produtos", { scroll: false });
+        const prev = getPreviousVisitedRoute(pathname);
+        popVisitedRoute(pathname);
+        const target =
+          prev && prev.startsWith("/lojista") ? prev : "/lojista/produtos";
+        router.push(target, { scroll: false });
         router.refresh();
       }, 750);
     } finally {

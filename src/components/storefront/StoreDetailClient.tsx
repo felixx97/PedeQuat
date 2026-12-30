@@ -26,9 +26,9 @@
  *      título, descrição, preço/desconto à esquerda e foto quadrada à direita.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -70,6 +70,14 @@ import {
   resolveStoreLayoutMode,
 } from "@/lib/format";
 import { useCart } from "@/context/CartContext";
+import {
+  filterAndRankProductsByTitle,
+  getMarketCategoryPriority,
+  getPreviousVisitedRoute,
+  popVisitedRoute,
+  restoreWindowScroll,
+  saveTabLastPath,
+} from "@/lib/nav-state";
 import { ProductImage } from "@/components/ui/ProductImage";
 import {
   ProductCard,
@@ -534,6 +542,7 @@ export function StoreDetailClient({
   coupons?: Coupon[];
   initialPreviousOrders?: Order[];
 }) {
+  const router = useRouter();
   const { addItem, recentOrderCodes } = useCart();
   const brandColor = store.brandColor || "#1B6B44";
   const layoutMode = resolveStoreLayoutMode(store);
@@ -543,9 +552,12 @@ export function StoreDetailClient({
     store.deliveryScheduleNote ||
     "Faça seu pedido 24h • Entregas realizadas em horário comercial";
 
+  const storeViewKey = `pedequat_store_view_v1:${store.slug}`;
+  const storePath = `/loja/${store.slug}`;
+
   const [query, setQuery] = useState("");
   const [expandedShelfId, setExpandedShelfId] = useState<string | null>(null);
-  const [activeTabId, setActiveTabId] = useState<string>("ofertas");
+  const [activeTabId, setActiveTabId] = useState<string>("");
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [copiedCoupon, setCopiedCoupon] = useState<string | null>(null);
@@ -556,10 +568,235 @@ export function StoreDetailClient({
   const [mounted, setMounted] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const savedMainScrollYRef = useRef<number>(0);
+  const savedPreSearchScrollYRef = useRef<number>(0);
+  const searchHistoryPushedRef = useRef<boolean>(false);
+  const viewStateRef = useRef<{
+    activeTabId: string;
+    expandedShelfId: string | null;
+  }>({ activeTabId: "", expandedShelfId: null });
+  const overlayRef = useRef<{
+    detailOpen: boolean;
+    infoOpen: boolean;
+    hasQuery: boolean;
+    expandedShelfId: string | null;
+  }>({
+    detailOpen: false,
+    infoOpen: false,
+    hasQuery: false,
+    expandedShelfId: null,
+  });
 
   useEffect(() => {
+    viewStateRef.current = { activeTabId, expandedShelfId };
+    overlayRef.current = {
+      detailOpen: Boolean(detailProduct),
+      infoOpen,
+      hasQuery: query.trim().length > 0,
+      expandedShelfId,
+    };
+  }, [activeTabId, expandedShelfId, detailProduct, infoOpen, query]);
+
+  const persistStoreView = useCallback(
+    (scrollOverride?: number) => {
+      if (typeof window === "undefined") return;
+      try {
+        const y = Math.max(0, Math.round(scrollOverride ?? window.scrollY));
+        const isExpanded = Boolean(viewStateRef.current.expandedShelfId);
+        const payload = {
+          mainScrollY: isExpanded ? savedMainScrollYRef.current : y,
+          expandedScrollY: isExpanded ? y : 0,
+          activeTabId: viewStateRef.current.activeTabId,
+          expandedShelfId: viewStateRef.current.expandedShelfId,
+        };
+        sessionStorage.setItem(storeViewKey, JSON.stringify(payload));
+      } catch {
+        // Ignora
+      }
+    },
+    [storeViewKey]
+  );
+
+  // Restaura aba, categoria expandida e posição exata do scroll ao voltar para a loja
+  useEffect(() => {
     setMounted(true);
+    let cancelRestore = () => {};
+    try {
+      const raw = sessionStorage.getItem(storeViewKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          mainScrollY?: number;
+          expandedScrollY?: number;
+          activeTabId?: string;
+          expandedShelfId?: string | null;
+        };
+        if (typeof saved.mainScrollY === "number") {
+          savedMainScrollYRef.current = Math.max(0, saved.mainScrollY);
+        }
+        if (saved.activeTabId) {
+          setActiveTabId(saved.activeTabId);
+        }
+        if (saved.expandedShelfId) {
+          setExpandedShelfId(saved.expandedShelfId);
+          cancelRestore = restoreWindowScroll(
+            Math.max(0, Number(saved.expandedScrollY) || 0)
+          );
+        } else if (saved.mainScrollY && saved.mainScrollY > 0) {
+          cancelRestore = restoreWindowScroll(saved.mainScrollY);
+        }
+      }
+    } catch {
+      // Ignora
+    }
+
+    let scrollTimer: number | null = null;
+    const onScroll = () => {
+      if (scrollTimer !== null) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        persistStoreView();
+      }, 120);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+
+    return () => {
+      cancelRestore();
+      window.removeEventListener("scroll", onScroll);
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      persistStoreView();
+    };
+  }, [storeViewKey, persistStoreView]);
+
+  // Controle de camadas internas + botão físico Voltar do celular (popstate)
+  const openProductDetail = useCallback((product: Product) => {
+    setDetailProduct(product);
+    if (typeof window !== "undefined") {
+      window.history.pushState({ pedequatStoreLayer: "product" }, "");
+    }
   }, []);
+
+  const closeProductDetail = useCallback(() => {
+    setDetailProduct(null);
+  }, []);
+
+  const openExpandedShelf = useCallback(
+    (shelfId: string) => {
+      if (typeof window !== "undefined") {
+        savedMainScrollYRef.current = window.scrollY;
+        window.history.pushState(
+          { pedequatStoreLayer: "shelf", shelfId },
+          ""
+        );
+      }
+      setExpandedShelfId(shelfId);
+      setActiveTabId(shelfId);
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      });
+    },
+    []
+  );
+
+  const closeExpandedShelf = useCallback(() => {
+    setExpandedShelfId(null);
+    const targetY = savedMainScrollYRef.current;
+    requestAnimationFrame(() => {
+      restoreWindowScroll(targetY);
+    });
+  }, []);
+
+  const handleSearchChange = useCallback((value: string) => {
+    setQuery((prev) => {
+      const hadQuery = prev.trim().length > 0;
+      const hasNow = value.trim().length > 0;
+      if (!hadQuery && hasNow && typeof window !== "undefined") {
+        savedPreSearchScrollYRef.current = window.scrollY;
+        if (!searchHistoryPushedRef.current) {
+          window.history.pushState({ pedequatStoreLayer: "search" }, "");
+          searchHistoryPushedRef.current = true;
+        }
+      } else if (hadQuery && !hasNow) {
+        searchHistoryPushedRef.current = false;
+      }
+      return value;
+    });
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    setQuery("");
+    searchHistoryPushedRef.current = false;
+    const targetY = savedPreSearchScrollYRef.current;
+    requestAnimationFrame(() => {
+      restoreWindowScroll(targetY);
+    });
+  }, []);
+
+  // Intercepta o botão Voltar físico/gesto do celular para voltar passo a passo
+  useEffect(() => {
+    const onPopState = () => {
+      const current = overlayRef.current;
+      if (current.detailOpen) {
+        setDetailProduct(null);
+        return;
+      }
+      if (current.infoOpen) {
+        setInfoOpen(false);
+        return;
+      }
+      if (current.hasQuery) {
+        clearSearch();
+        return;
+      }
+      if (current.expandedShelfId) {
+        closeExpandedShelf();
+        return;
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [clearSearch, closeExpandedShelf]);
+
+  /** Ação inteligente do botão "←" no topo da loja: segue o fluxo exato de camadas. */
+  const handleTopBack = useCallback(() => {
+    if (detailProduct) {
+      setDetailProduct(null);
+      return;
+    }
+    if (infoOpen) {
+      setInfoOpen(false);
+      return;
+    }
+    if (query.trim().length > 0) {
+      clearSearch();
+      return;
+    }
+    if (expandedShelfId) {
+      closeExpandedShelf();
+      return;
+    }
+
+    // Saindo da loja: limpa o atalho de retorno automático da aba Início se for para a Home
+    persistStoreView();
+    const prev = getPreviousVisitedRoute(storePath);
+    popVisitedRoute(storePath);
+    if (!prev || prev === "/") {
+      saveTabLastPath("explore", "/");
+      router.push("/", { scroll: false });
+      return;
+    }
+    router.push(prev, { scroll: false });
+  }, [
+    detailProduct,
+    infoOpen,
+    query,
+    expandedShelfId,
+    clearSearch,
+    closeExpandedShelf,
+    persistStoreView,
+    storePath,
+    router,
+  ]);
 
   // Mescla pedidos anteriores salvos no navegador (clientes sem login) com os da conta
   useEffect(() => {
@@ -601,34 +838,65 @@ export function StoreDetailClient({
     return map;
   }, [products]);
 
-  // Produtos em oferta ou destaque (alimenta "Ofertas do dia" no Mercado e "Destaques" na Lanchonete)
-  const offerAndHighlightProducts = useMemo(() => {
-    const promos = products.filter(
+  // Somente produtos REALMENTE em promoção/oferta (`promoPriceCents < priceCents`)
+  const realPromoProducts = useMemo(() => {
+    return products
+      .filter(
+        (p) =>
+          p.stock > 0 &&
+          typeof p.promoPriceCents === "number" &&
+          p.promoPriceCents > 0 &&
+          p.promoPriceCents < p.priceCents
+      )
+      .sort((a, b) => {
+        const discA = calcDiscountPercent(a.priceCents, a.promoPriceCents) ?? 0;
+        const discB = calcDiscountPercent(b.priceCents, b.promoPriceCents) ?? 0;
+        return discB - discA;
+      });
+  }, [products]);
+
+  // Destaques usados exclusivamente no modo Lanchonete/Restaurante (`FOOD`)
+  const foodHighlightProducts = useMemo(() => {
+    const featured = products.filter(
       (p) =>
         p.stock > 0 &&
-        ((p.promoPriceCents && p.promoPriceCents < p.priceCents) ||
-          p.isFeatured)
+        (p.isFeatured ||
+          (typeof p.promoPriceCents === "number" &&
+            p.promoPriceCents > 0 &&
+            p.promoPriceCents < p.priceCents))
     );
-    if (promos.length > 0) return promos;
+    if (featured.length > 0) return featured;
     return products.filter((p) => p.stock > 0).slice(0, 6);
   }, [products]);
 
-  // Monta prateleiras / seções organizadas por categoria real da loja
+  // Monta prateleiras / seções organizadas na ordem natural da loja
   const shelves = useMemo<ShelfSection[]>(() => {
     const list: ShelfSection[] = [];
 
-    if (layoutMode === "MARKET" && offerAndHighlightProducts.length > 0) {
+    // Em Modo Mercado: "Ofertas do dia" aparece SOMENTE quando há promoções reais
+    if (layoutMode === "MARKET" && realPromoProducts.length > 0) {
       list.push({
         id: "ofertas",
         title: "Ofertas do dia",
-        products: offerAndHighlightProducts,
-        previewImage: offerAndHighlightProducts[0]?.imageUrl,
+        products: realPromoProducts,
+        previewImage: realPromoProducts[0]?.imageUrl,
         isOffers: true,
       });
     }
 
+    // Em Modo Mercado ordena: Mercearia -> Laticínios e Refrigerados -> Biscoitos -> demais -> Produtos Gerais por último
+    const orderedCategories =
+      layoutMode === "MARKET"
+        ? [...categories].sort((a, b) => {
+            const prioA = getMarketCategoryPriority(a.name);
+            const prioB = getMarketCategoryPriority(b.name);
+            if (prioA !== prioB) return prioA - prioB;
+            return a.sortOrder - b.sortOrder;
+          })
+        : categories;
+
     const usedIds = new Set<string>();
-    for (const cat of categories) {
+    for (const cat of orderedCategories) {
       const catProducts = products.filter((p) => p.storeCategoryId === cat.id);
       if (catProducts.length > 0) {
         for (const p of catProducts) usedIds.add(p.id);
@@ -652,7 +920,7 @@ export function StoreDetailClient({
     }
 
     return list;
-  }, [layoutMode, offerAndHighlightProducts, categories, products]);
+  }, [layoutMode, realPromoProducts, categories, products]);
 
   // Define aba ativa inicial válida
   useEffect(() => {
@@ -661,17 +929,10 @@ export function StoreDetailClient({
     }
   }, [shelves, activeTabId]);
 
-  // Resultados quando o cliente digita na busca interna da loja
+  // Resultados de busca interna: pesquisa ESTRITAMENTE no título (`p.name`), sem puxar pela descrição
   const searchResults = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return products.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.brandOrigin.toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
-    );
+    if (!query.trim()) return [];
+    return filterAndRankProductsByTitle(products, query);
   }, [products, query]);
 
   const expandedShelf = useMemo(
@@ -1022,15 +1283,16 @@ export function StoreDetailClient({
       {layoutMode === "MARKET" ? (
         <header className="border-b border-slate-100 bg-white pb-4 pt-3 md:mt-5 md:rounded-3xl md:border md:px-6 md:pt-5 md:shadow-2xs">
           <div className="space-y-3.5 px-4 md:px-0">
-            {/* Barra superior: Voltar + WhatsApp + Info */}
+            {/* Barra superior: Voltar inteligente + WhatsApp + Info */}
             <div className="flex items-center justify-between">
-              <Link
-                href="/"
-                aria-label="Voltar ao início"
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-800 transition hover:bg-slate-200"
+              <button
+                type="button"
+                onClick={handleTopBack}
+                aria-label="Voltar"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-800 transition hover:bg-slate-200 active:scale-95"
               >
                 <ArrowLeft className="h-5 w-5" />
-              </Link>
+              </button>
 
               <div className="flex items-center gap-2">
                 <a
@@ -1134,22 +1396,25 @@ export function StoreDetailClient({
 
           {coupons.length > 0 && <div className="mt-3">{couponsStrip}</div>}
 
-          {/* Campo de busca estilo pílula */}
+          {/* Campo de busca estilo pílula (sem botão X duplicado nativo) */}
           <div className="mt-3.5 px-4 md:px-0">
             <div className="relative">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 ref={searchInputRef}
-                type="search"
+                type="text"
+                inputMode="search"
+                enterKeyHint="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={`Buscar produto ou marca em ${store.name}...`}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder={`Buscar produto em ${store.name}...`}
                 className="h-11 w-full rounded-full border border-slate-200/80 bg-[#F3F4F6] pl-11 pr-10 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white"
               />
               {query && (
                 <button
                   type="button"
-                  onClick={() => setQuery("")}
+                  onClick={clearSearch}
+                  aria-label="Limpar busca"
                   className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-200"
                 >
                   <X className="h-4 w-4" />
@@ -1176,13 +1441,14 @@ export function StoreDetailClient({
             }}
           >
             <div className="flex items-center justify-between px-4 pt-4">
-              <Link
-                href="/"
-                aria-label="Voltar ao início"
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/60 text-white backdrop-blur-xs transition hover:bg-slate-950/80"
+              <button
+                type="button"
+                onClick={handleTopBack}
+                aria-label="Voltar"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/60 text-white backdrop-blur-xs transition hover:bg-slate-950/80 active:scale-95"
               >
                 <ArrowLeft className="h-5 w-5" />
-              </Link>
+              </button>
 
               <div className="flex items-center gap-2">
                 <a
@@ -1309,7 +1575,7 @@ export function StoreDetailClient({
               </h2>
               <button
                 type="button"
-                onClick={() => setQuery("")}
+                onClick={clearSearch}
                 className="font-display text-xs font-bold text-slate-500 hover:text-slate-900"
               >
                 Limpar
@@ -1328,7 +1594,7 @@ export function StoreDetailClient({
                     product={p}
                     store={storeRef}
                     brandColor={brandColor}
-                    onOpenDetail={setDetailProduct}
+                    onOpenDetail={openProductDetail}
                   />
                 ))}
               </div>
@@ -1356,7 +1622,7 @@ export function StoreDetailClient({
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => setExpandedShelfId(null)}
+                    onClick={closeExpandedShelf}
                     className="inline-flex items-center gap-1.5 font-display text-xs font-extrabold text-slate-700 hover:text-slate-950"
                   >
                     <ArrowLeft className="h-4 w-4" />
@@ -1478,7 +1744,7 @@ export function StoreDetailClient({
                           </h2>
                           <button
                             type="button"
-                            onClick={() => setExpandedShelfId(shelf.id)}
+                            onClick={() => openExpandedShelf(shelf.id)}
                             style={{ color: brandColor }}
                             className="inline-flex items-center gap-0.5 font-display text-xs font-extrabold hover:underline"
                           >
@@ -1494,14 +1760,14 @@ export function StoreDetailClient({
                               product={product}
                               store={storeRef}
                               brandColor={brandColor}
-                              onOpenDetail={setDetailProduct}
+                              onOpenDetail={openProductDetail}
                             />
                           ))}
 
                           {shelf.products.length > 12 && (
                             <button
                               type="button"
-                              onClick={() => setExpandedShelfId(shelf.id)}
+                              onClick={() => openExpandedShelf(shelf.id)}
                               className="flex w-[124px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white p-4 text-center transition hover:border-emerald-300 hover:bg-emerald-50/40"
                             >
                               <span
@@ -1532,19 +1798,19 @@ export function StoreDetailClient({
           /* ================================================================ */
           <>
             {/* Grade visual de Destaques no topo (3 cols mobile / 4-5 desktop) */}
-            {offerAndHighlightProducts.length > 0 && (
+            {foodHighlightProducts.length > 0 && (
               <section className="space-y-3 px-4 md:px-0">
                 <h2 className="font-display text-base font-extrabold text-slate-900 md:text-lg">
                   Destaques
                 </h2>
                 <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:gap-4 lg:grid-cols-5">
-                  {offerAndHighlightProducts.slice(0, 6).map((product, idx) => (
+                  {foodHighlightProducts.slice(0, 6).map((product, idx) => (
                     <FoodHighlightCard
                       key={product.id}
                       product={product}
                       store={storeRef}
                       brandColor={brandColor}
-                      onOpenDetail={setDetailProduct}
+                      onOpenDetail={openProductDetail}
                       isMostOrdered={idx === 0}
                     />
                   ))}
@@ -1558,16 +1824,19 @@ export function StoreDetailClient({
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   ref={searchInputRef}
-                  type="search"
+                  type="text"
+                  inputMode="search"
+                  enterKeyHint="search"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder={`Buscar em ${store.name}...`}
                   className="h-10 w-full rounded-full bg-[#F3F4F6] pl-10 pr-9 text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-slate-300 sm:text-sm"
                 />
                 {query && (
                   <button
                     type="button"
-                    onClick={() => setQuery("")}
+                    onClick={clearSearch}
+                    aria-label="Limpar busca"
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -1627,7 +1896,7 @@ export function StoreDetailClient({
                           product={product}
                           store={storeRef}
                           brandColor={brandColor}
-                          onOpenDetail={setDetailProduct}
+                          onOpenDetail={openProductDetail}
                         />
                       ))}
                     </div>
@@ -1645,7 +1914,7 @@ export function StoreDetailClient({
           product={detailProduct}
           store={storeRef}
           open={Boolean(detailProduct)}
-          onClose={() => setDetailProduct(null)}
+          onClose={closeProductDetail}
           brandColor={brandColor}
         />
       )}

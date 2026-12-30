@@ -31,6 +31,14 @@ import {
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { formatBRL } from "@/lib/format";
+import {
+  getTabLastPath,
+  pushVisitedRoute,
+  readRouteScroll,
+  restoreWindowScroll,
+  saveRouteScroll,
+  saveTabLastPath,
+} from "@/lib/nav-state";
 import { NotificationBell } from "@/components/ui/NotificationBell";
 
 export function AppShell({
@@ -68,6 +76,75 @@ export function AppShell({
 
   const isMerchant = user?.role === "MERCHANT";
   const isAdmin = user?.role === "ADMIN";
+  const isExploreRoute =
+    pathname === "/" ||
+    pathname.startsWith("/loja/") ||
+    pathname.startsWith("/categorias/") ||
+    pathname === "/lojas";
+
+  // Registra pilha de rotas, última tela da aba e salva/restaura scroll automaticamente
+  useEffect(() => {
+    pushVisitedRoute(pathname);
+    if (isExploreRoute) {
+      saveTabLastPath("explore", pathname);
+    } else if (pathname.startsWith("/admin")) {
+      saveTabLastPath("admin", pathname);
+    }
+
+    // Restaura scroll salvo em páginas gerais (StoreDetailClient gerencia o seu próprio estado)
+    let cancelRestore = () => {};
+    if (!pathname.startsWith("/loja/")) {
+      const savedY = readRouteScroll(pathname);
+      if (savedY && savedY > 0) {
+        cancelRestore = restoreWindowScroll(savedY);
+      }
+    }
+
+    let scrollTimer: number | null = null;
+    const onScroll = () => {
+      if (scrollTimer !== null) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        saveRouteScroll(pathname);
+      }, 120);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+
+    return () => {
+      cancelRestore();
+      window.removeEventListener("scroll", onScroll);
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      saveRouteScroll(pathname);
+    };
+  }, [pathname, isExploreRoute]);
+
+  /**
+   * Navegação inteligente das abas flutuantes (padrão app nativo):
+   * - Se estiver em outra aba (ex.: Busca/Perfil) e tocar em "Início", retoma a
+   *   última loja/tela onde o cliente estava comprando (na mesma posição de scroll!).
+   * - Se já estiver na aba "Início" (ex.: dentro de uma loja) e tocar novamente
+   *   em "Início", volta para a Home (`/`).
+   */
+  const handleSmartTabClick = (
+    tab: "explore" | "merchant" | "admin",
+    rootHref: string,
+    isCurrentlyOnTab: boolean
+  ) => {
+    saveRouteScroll(pathname);
+    if (isCurrentlyOnTab) {
+      saveTabLastPath(tab, rootHref);
+      if (pathname !== rootHref) {
+        router.push(rootHref, { scroll: false });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      return;
+    }
+
+    const remembered = getTabLastPath(tab);
+    const target = remembered && remembered.startsWith("/") ? remembered : rootHref;
+    router.push(target, { scroll: false });
+  };
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#F9FAF8] text-[#1E293B]">
@@ -345,10 +422,10 @@ export function AppShell({
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 md:hidden"
       >
         <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-around rounded-2xl border border-slate-200/90 bg-white/95 px-1.5 py-1.5 shadow-[0_10px_32px_rgba(15,23,42,0.16)] backdrop-blur-xl">
-          <MobileNavItem
-            href="/"
+          <MobileNavButton
             label="Início"
-            active={pathname === "/"}
+            active={isExploreRoute}
+            onClick={() => handleSmartTabClick("explore", "/", isExploreRoute)}
             icon={<Home className="h-[19px] w-[19px]" />}
           />
           <MobileNavItem
@@ -364,18 +441,30 @@ export function AppShell({
             icon={<ClipboardList className="h-[19px] w-[19px]" />}
           />
           {isMerchant && (
-            <MobileNavItem
-              href="/lojista"
+            <MobileNavButton
               label="Admin"
               active={pathname.startsWith("/lojista")}
+              onClick={() =>
+                handleSmartTabClick(
+                  "merchant",
+                  "/lojista",
+                  pathname.startsWith("/lojista")
+                )
+              }
               icon={<Store className="h-[19px] w-[19px]" />}
             />
           )}
           {isAdmin && (
-            <MobileNavItem
-              href="/admin"
+            <MobileNavButton
               label="Admin"
               active={pathname.startsWith("/admin")}
+              onClick={() =>
+                handleSmartTabClick(
+                  "admin",
+                  "/admin",
+                  pathname.startsWith("/admin")
+                )
+              }
               icon={<ShieldCheck className="h-[19px] w-[19px]" />}
             />
           )}
@@ -479,6 +568,7 @@ function MobileNavItem({
   return (
     <Link
       href={href}
+      scroll={false}
       className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${
         active
           ? "bg-[#1B6B44] text-white shadow-xs"
@@ -488,5 +578,32 @@ function MobileNavItem({
       <span className="flex h-5 w-5 items-center justify-center">{icon}</span>
       <span className="font-display leading-none">{label}</span>
     </Link>
+  );
+}
+
+function MobileNavButton({
+  onClick,
+  label,
+  active,
+  icon,
+}: {
+  onClick: () => void;
+  label: string;
+  active: boolean;
+  icon: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${
+        active
+          ? "bg-[#1B6B44] text-white shadow-xs"
+          : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
+      }`}
+    >
+      <span className="flex h-5 w-5 items-center justify-center">{icon}</span>
+      <span className="font-display leading-none">{label}</span>
+    </button>
   );
 }
